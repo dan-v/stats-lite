@@ -469,7 +469,6 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
         fmt_percent(FACT("System", 0), s->cpu_system);
         temperature(FACT("Temperature", 0), &d->s->config, s->cpu_temp);
         strlcpy(FACT("Thermal state", 0), heat[MIN(MAX(d->s->heat, 0), 3)], FACT_CAP);
-        snprintf(FACT("Load average", 0), FACT_CAP, "%.2f", (double)s->load);
         fmt_duration(FACT("Uptime", 0), (int64_t)d->s->now);  // that clock starts with the Mac, and nobody can set it
         break;
     case M_GPU:
