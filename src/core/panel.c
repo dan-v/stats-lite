@@ -28,6 +28,11 @@
 #define ROW_H 20.0f
 #define CHART_SPARE 12.0f  // what the chart can do without before an app has to go
 #define FACT_H 18.0f
+#define HALF ((CONTENT - 16) / 2)  // two columns: facts and accessories
+#define CORES_H 26.0f
+#define BAR_H 14.0f
+#define ACCESSORY_H 22.0f
+#define APPS_HEAD 16.0f
 #define SECTION_GAP 8.0f
 
 #define MAX_CHART_COLUMNS 1024
@@ -592,12 +597,13 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
     return n;
 }
 
+static float half_x(int i) { return PAD + (float)(i % 2) * (HALF + 16); }
+
 static void draw_facts(draw_t *d, int unused) {
     const fact_t *f = d->fact;
     int n = d->facts;
     for (int i = 0; i < n; i++) {
-        float w = (CONTENT - 16) / 2;
-        float x = PAD + (float)(i % 2) * (w + 16), y = d->facts_top + 13 + FACT_H * (float)(i / 2), indent = 0;
+        float w = HALF, x = half_x(i), y = d->facts_top + 13 + FACT_H * (float)(i / 2), indent = 0;
         if (i == n - 1 && i % 2 == 0 && gfx_text_width(F_BODY, d->c->scale, f[i].label) + 8 + gfx_number_width(F_BODY, d->c->scale, f[i].value) > w) w = CONTENT;  // the row is its own
         if (f[i].key) gfx_round(d->c, x, y - 7, 7, 7, 2, f[i].key), indent = 11;
         float room = w - indent - text(d, F_BODY, x + indent, y, ALIGN_LEFT, 0, f[i].label, d->t->ink2) - 8;
@@ -608,7 +614,8 @@ static void draw_facts(draw_t *d, int unused) {
 }
 
 // ---- Between the facts and the apps ----------------------------------------------------
-#define CORES_H 26.0f
+#define CORE_GAP 2.0f
+#define GROUP_GAP 12.0f
 
 // Under every group of cores: how many of which kind, and how busy. A group can be narrower
 // than that, so where two would touch, all go without the count, or without the name too.
@@ -621,24 +628,27 @@ static float label_left(const draw_t *d, float x, const char *label) {
     return fminf(x, PAD + CONTENT - gfx_number_width(F_CAPTION, d->c->scale, label));
 }
 
+static int labels_fit(const draw_t *d, const int count[MAX_CLUSTERS], float core_w, int brief) {
+    const snapshot_t *s = &d->s->snapshot;
+    float x = PAD, end = 0;
+    for (int k = 0; k < s->clusters; k++) {
+        char label[48];
+        core_label(s, k, count[k], brief, "100%", label);  // whatever they are doing, or the words would come and go
+        float left = label_left(d, x, label);
+        if (left < end) return 0;
+        end = left + gfx_number_width(F_CAPTION, d->c->scale, label) + 8;
+        x += (core_w + CORE_GAP) * (float)count[k] - CORE_GAP + GROUP_GAP;
+    }
+    return 1;
+}
+
 static void draw_cores(draw_t *d) {
     const snapshot_t *s = &d->s->snapshot;
-    float gap = 2, group_gap = 12, x = PAD, y = d->extra_top;
-    float w = (CONTENT - group_gap * (float)(s->clusters - 1) - gap * (float)(s->cores - s->clusters)) / (float)MAX(s->cores, 1);
+    float x = PAD, y = d->extra_top;
+    float w = (CONTENT - GROUP_GAP * (float)(s->clusters - 1) - CORE_GAP * (float)(s->cores - s->clusters)) / (float)MAX(s->cores, 1);
     int brief = 0, count[MAX_CLUSTERS] = {0};
     for (int i = 0; i < s->cores; i++) count[s->cluster[i]]++;
-    for (int k = 0, fits; brief < 2; brief++, k = 0) {
-        char label[48];
-        float at = PAD, end = 0;
-        for (fits = 1; k < s->clusters; k++) {
-            core_label(s, k, count[k], brief, "100%", label);  // whatever they are doing, or the words would come and go
-            float left = label_left(d, at, label);
-            fits &= left >= end;
-            end = left + gfx_number_width(F_CAPTION, d->c->scale, label) + 8;
-            at += (w + gap) * (float)count[k] - gap + group_gap;
-        }
-        if (fits) break;
-    }
+    while (brief < 2 && !labels_fit(d, count, w, brief)) brief++;
     for (int k = 0; k < s->clusters; k++) {
         float left = x, sum = 0;
         int n = count[k];
@@ -648,7 +658,7 @@ static void draw_cores(draw_t *d) {
             gfx_card(d->c, x, y, w, CORES_H, 2, d->t->card);
             if (fill > 0) gfx_round(d->c, x, y + CORES_H - fill, w, fill, fminf(2, fill / 2), d->t->metric[M_CPU]);
             sum += s->core[i];
-            x += w + gap;
+            x += w + CORE_GAP;
         }
         char label[48], use[FMT_CAP], spoken[64];
         fmt_percent(use, n ? sum / (float)n : 0);
@@ -656,15 +666,15 @@ static void draw_cores(draw_t *d) {
         left = label_left(d, left, label);
         number(d, F_CAPTION, left, y + CORES_H + 12, ALIGN_LEFT, label, d->t->ink2);
         snprintf(spoken, sizeof spoken, "%d %s cores", n, s->cluster_name[k]);
-        say(d, left, y, fmaxf(x - gap - left, 12), CORES_H + 14, spoken, use);
-        x += group_gap - gap;
+        say(d, left, y, fmaxf(x - CORE_GAP - left, 12), CORES_H + 14, spoken, use);
+        x += GROUP_GAP - CORE_GAP;
     }
 }
 
 typedef struct { const char *name; double size; color_t color; } part_t;
 
 static void draw_parts(draw_t *d, const part_t *p, int n, double total) {
-    float x = PAD, y = d->extra_top, h = 14;
+    float x = PAD, y = d->extra_top, h = BAR_H;
     char spoken[MAX_SPOKEN] = "", share[FMT_CAP];
     if (total <= 0) return;
     for (int i = 0; i < n; i++) {
@@ -680,6 +690,20 @@ static void draw_parts(draw_t *d, const part_t *p, int n, double total) {
     }
     gfx_round_corners(d->c, PAD, y, CONTENT, h, 4);
     say(d, PAD, y, CONTENT, h, "Divided into", spoken);
+}
+
+static void draw_accessories(draw_t *d) {
+    const snapshot_t *s = &d->s->snapshot;
+    for (int i = 0; i < s->accessories; i++) {
+        const char *name = s->accessory[i].name;
+        float level = s->accessory[i].level, x = half_x(i), y = d->extra_top + (float)(i / 2) * ACCESSORY_H;
+        char percent[FMT_CAP];
+        fmt_percent(percent, level);
+        text(d, F_CAPTION, x, y + 10, ALIGN_LEFT, HALF - 34, name, d->t->ink2);
+        number(d, F_CAPTION, x + HALF, y + 10, ALIGN_RIGHT, percent, d->t->ink);
+        draw_gauge(d, x, y + 14, HALF, 3, level, level <= 0.2f ? d->t->attention[CRITICAL] : d->t->metric[M_POWER]);
+        say(d, x, y, HALF, 18, name, percent);
+    }
 }
 
 static void draw_extra(draw_t *d, int unused) {
@@ -700,25 +724,15 @@ static void draw_extra(draw_t *d, int unused) {
         draw_parts(d, (part_t[]){{"in use", total - free - purgeable, color}, {"can be freed", purgeable, with_alpha(color, SECOND_SHADE)}, {"free", free, rest}}, 3, total);
         break;
     }
-    case M_POWER:
-        for (int i = 0; i < MIN(s->accessories, 4); i++) {
-            char level[FMT_CAP];
-            float w = (CONTENT - 16) / 2, x = PAD + (float)(i % 2) * (w + 16), y = d->extra_top + (float)(i / 2) * 22;
-            fmt_percent(level, s->accessory[i].level);
-            text(d, F_CAPTION, x, y + 10, ALIGN_LEFT, w - 34, s->accessory[i].name, d->t->ink2);
-            number(d, F_CAPTION, x + w, y + 10, ALIGN_RIGHT, level, d->t->ink);
-            draw_gauge(d, x, y + 14, w, 3, s->accessory[i].level, s->accessory[i].level <= 0.2f ? d->t->attention[CRITICAL] : color);
-            say(d, x, y, w, 18, s->accessory[i].name, level);
-        }
-        break;
+    case M_POWER: draw_accessories(d); break;
     }
 }
 
 static float extra_height(const view_t *v, const snapshot_t *s) {
     switch (v->page) {
     case M_CPU: return CORES_H + 14;
-    case M_MEMORY: case M_DISK: return 14;
-    case M_POWER: return 22 * (float)((MIN(s->accessories, 4) + 1) / 2);
+    case M_MEMORY: case M_DISK: return BAR_H;
+    case M_POWER: return ACCESSORY_H * (float)((s->accessories + 1) / 2);
     default: return 0;
     }
 }
@@ -757,12 +771,12 @@ static void draw_apps(draw_t *d, int unused) {  // all but the rows
     text(d, F_CAPTION, PAD, y + 10, ALIGN_LEFT, 0, "Apps", d->t->ink2);
     text(d, F_CAPTION, two ? right - column : right, y + 10, ALIGN_RIGHT, 0, title[page][0], d->t->ink3);
     if (two) text(d, F_CAPTION, right, y + 10, ALIGN_RIGHT, 0, title[page][1], d->t->ink3);
-    y += 16;
+    y += APPS_HEAD;
     if (!d->apps)
         text(d, F_BODY, PAD + CONTENT / 2, y + fminf(44, ROW_H / 2 * (float)d->rows + 4), ALIGN_CENTER, 0, s->page == page && s->apps_ready ? "Nothing to see right now" : "Measuring", d->t->ink3);
 }
 
-static float row_y(const draw_t *d, int i) { return d->apps_top + 16 + ROW_H * (float)i; }
+static float row_y(const draw_t *d, int i) { return d->apps_top + APPS_HEAD + ROW_H * (float)i; }
 
 static void draw_row(draw_t *d, int i) {
     const state_t *s = d->s;
