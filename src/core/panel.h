@@ -1,7 +1,7 @@
 // panel: the window that opens from the menu bar. Six tiles at the top choose what the rest
-// is about: a number, its history right below, facts, and the apps behind it. Everything is
-// drawn from scratch whenever something changes; the regions drawn are also what the mouse,
-// the keyboard and accessibility work with.
+// is about: a number that stands on the chart of its history, facts, and the apps behind it.
+// It consists of parts, and only those that changed are drawn; the regions drawn are also
+// what the mouse, the keyboard and accessibility work with.
 #pragma once
 #include "engine.h"
 #include "gfx.h"

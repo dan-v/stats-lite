@@ -217,20 +217,12 @@ static void live_copy(series_t s, int64_t first, int n, float *out) {
     for (int i = (int)(to - first); i < n; i++) out[i] = NAN;
 }
 
-// The two widths in use have loops of their own, which the compiler turns into vectors.
+// The width of the tiles has a loop of its own, which the compiler turns into vectors.
 static void pairs(const float *v, float *out, int n) {  // one column per two seconds
     for (int i = 0; i < n; i++) {
         float a = v[2 * i], b = v[2 * i + 1], mean = (a + b) / 2;
         a = isnan(a) ? b : a;
         out[i] = isnan(mean) ? a : mean;
-    }
-}
-
-static void halves(const float *v, float *out, int n) {  // two columns per second, a quarter and three quarters of the way to the next
-    for (int i = 0; i < n / 2; i++) {
-        float a = v[i], b = v[i + 1], early = a + (b - a) * 0.25f, late = a + (b - a) * 0.75f;
-        out[2 * i] = isnan(early) ? a : early;
-        out[2 * i + 1] = isnan(late) ? b : late;
     }
 }
 
@@ -240,11 +232,6 @@ void history_live(series_t s, double now, double width, float *out, int n) {
     if (width == 2 && n <= LIVE_SECONDS) {
         live_copy(s, (((end - 1) >> 1) - (n - 1)) * 2, 2 * n, v);
         pairs(v, out, n);
-        return;
-    }
-    if (width == 0.5 && n % 2 == 0 && n <= 2 * LIVE_SECONDS) {
-        live_copy(s, end - 1 - n / 2, n / 2 + 1, v);
-        halves(v, out, n);
         return;
     }
     int64_t last = (int64_t)floor((double)(end - 1) / width);

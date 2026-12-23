@@ -26,7 +26,7 @@ static void check_page(view_t v) {
     CHECK(count(n, R_TILE) == PAGE_COUNT && count(n, R_RANGE) == RANGE_COUNT && count(n, R_CHART) == 1);
     CHECK(count(n, R_SETTINGS) == 1 && count(n, R_ACTIVITY_MONITOR) == 1 && count(n, R_APP) <= g_state.apps);
     CHECK(count(n, R_APP) == g_state.apps || g_canvas.h < PANEL_HEIGHT * g_canvas.scale);
-    CHECK(count(n, R_TEXT) > 0 && n < MAX_REGIONS);
+    CHECK(n < MAX_REGIONS);
     for (int i = 0; i < n; i++) {
         const region_t *r = &g_region[i];
         CHECK(r->x >= 0 && r->y >= 0 && r->x + r->w <= PANEL_WIDTH && (r->y + r->h) * g_canvas.scale <= (float)g_canvas.h && r->w > 10 && r->h > 10);
@@ -95,6 +95,19 @@ static void held_frames_are_complete(void) {
     g_state = normal;
 }
 
+static void a_moving_pointer_draws_two_parts(void) {
+    panel_held_t held = {0}, before;
+    view_t v = {.page = M_NETWORK, .hover = R_CHART, .hover_x = 50};
+    g_state.page = v.page;
+    panel_draw(&g_canvas, &v, &g_state, g_region, &held, NULL, NULL);
+    before = held;
+    v.hover_x = 90;
+    panel_draw(&g_canvas, &v, &g_state, g_region, &held, NULL, NULL);
+    int drawn = 0;
+    for (int i = 0; i < PANEL_PARTS; i++) drawn += held.print[i] != before.print[i];
+    CHECK(drawn == 2);  // the number and the chart
+}
+
 static void apps_of_the_previous_page_are_not_shown(void) {
     char label[64], value[MAX_SPOKEN];
     view_t v = {.page = M_MEMORY};
@@ -129,24 +142,34 @@ static const char *said(int n, const char *what) {  // the text with this label
     return "missing";
 }
 
+static const char *chart_says(int n, metric_t page) {
+    static char value[MAX_SPOKEN];
+    char label[64];
+    for (int i = 0; i < n; i++)
+        if (g_region[i].kind == R_CHART) panel_describe(&g_region[i], &(view_t){.page = page}, &g_state, label, value);
+    return value;
+}
+
 static void what_is_read_out(void) {
     snapshot_t normal = g_state.snapshot;
     demo_snapshot(&g_state.snapshot);
     int n = draw((view_t){.page = M_CPU});
-    CHECK_STR(said(n, "CPU"), "39%, 5.5 of 14 cores busy");
+    CHECK_STR(chart_says(n, M_CPU), "39%, now, 5.5 of 14 cores busy");
     CHECK_STR(said(n, "User"), "28%");
     CHECK_STR(said(n, "4 Efficiency cores"), "45%");
+    CHECK_STR(chart_says(draw((view_t){.hover = R_CHART, .hover_x = 200}), M_CPU), "26%, 1 min 12 s ago");
     n = draw((view_t){.page = M_DISK});
+    CHECK_STR(chart_says(n, M_DISK), "6.4 MB/s read, 2.1 MB/s write, 78% used, 219 GB free");
     CHECK_STR(said(n, "Used"), "776 GB");  // 78% of 995 GB, as the tile says
     CHECK_STR(said(n, "Can be freed"), "31.4 GB");
     CHECK_STR(said(n, "Divided into"), "in use 75%, can be freed 3%, free 22%");
     strlcpy(g_state.snapshot.network, "Caf\u00e9 with a rather long name", sizeof g_state.snapshot.network);
     n = draw((view_t){.page = M_NETWORK});
-    CHECK_STR(said(n, "Network out"), "84 KB/s");
+    CHECK_STR(chart_says(n, M_NETWORK), "1.2 MB/s in, 84 KB/s out, Caf\u00e9 with a rather long name");
     CHECK_STR(said(n, "Connection"), "Caf\u00e9 with a rather long name");
     CHECK_STR(said(draw((view_t){.page = M_POWER}), "AirPods Pro"), "45%");
     g_state.snapshot.watts = 0;
-    CHECK_STR(said(draw((view_t){.page = M_POWER}), "Power"), "--, Not available");
+    CHECK_STR(chart_says(draw((view_t){.page = M_POWER}), M_POWER), "--, Not available");
     g_state.snapshot = normal;
 }
 
@@ -210,10 +233,10 @@ static void hairlines_do_not_vanish(void) {
         g_state.unix_now = then + k * 60;
         draw((view_t){.page = M_GPU, .range = RANGE_HOUR});
         int lines = 0, marks = 0;
-        for (int x = 12; x < 312; x++) lines += g_canvas.px[200 * g_canvas.stride + x] != 0;
+        for (int x = 48; x < 312; x++) lines += g_canvas.px[200 * g_canvas.stride + x] != 0;
         for (int i = 0; i < 5; i++) {
-            float x = 12 + 300 * (float)(1 - ((floor(g_state.unix_now / 60) + 1) * 60 - panel_mark(RANGE_HOUR, g_state.unix_now, i)) / 3600);
-            marks += x >= 28 && x <= 296;
+            float x = 48 + 264 * (float)(1 - ((floor(g_state.unix_now / 60) + 1) * 60 - panel_mark(RANGE_HOUR, g_state.unix_now, i)) / 3600);
+            marks += x >= 64 && x <= 296;
         }
         CHECK(lines == marks && marks >= 3);
     }
@@ -289,6 +312,7 @@ int main(void) {
     RUN(every_page_in_every_look);
     RUN(pointing_at_anything_works);
     RUN(held_frames_are_complete);
+    RUN(a_moving_pointer_draws_two_parts);
     RUN(apps_of_the_previous_page_are_not_shown);
     RUN(apps_are_known_by_their_process);
     RUN(what_is_read_out);

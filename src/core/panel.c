@@ -11,7 +11,7 @@
 #include <sys/param.h>
 #include <time.h>
 
-// In points. The tiles and the big number are laid out from the top, the footer, the apps
+// In points. The tiles, the title and the big number are laid out from the top, the footer, the apps
 // and the facts from the bottom, and the chart gets what is left between them. So nothing
 // but the chart's height differs from page to page.
 #define PAD 12.0f
@@ -19,9 +19,12 @@
 #define TILE_W 96.0f
 #define TILE_H 50.0f
 #define TILE_GAP 6.0f
-#define HERO_BASELINE 152.0f
-#define CAPTION_BASELINE 169.0f
-#define CHART_TOP 180.0f
+#define TITLE_BASELINE 141.0f
+#define HERO_BASELINE 172.0f
+#define PLOT_X 48.0f  // left of it is the scale
+#define PLOT_W (PAD + CONTENT - PLOT_X)
+#define PLOT_TOP 182.0f
+#define CHART_AT (PLOT_TOP - 4)  // room for the dot at full scale
 #define ROW_H 20.0f
 #define CHART_SPARE 12.0f  // what the chart can do without before an app has to go
 #define FACT_H 18.0f
@@ -37,7 +40,10 @@ typedef struct {
     int n, series;
     float avg[2][MAX_CHART_COLUMNS], peak[2][MAX_CHART_COLUMNS];  // the peak only where minutes are shown
     history_stamp_t stamp[2];
-    int cursor;  // column under the mouse, -1: none
+    float now[2];  // what is measured right now, NaN: nothing
+    int cursor;    // column under the mouse, -1: none
+    int at;        // column the number stands on, the last one if there is no mouse
+    float value[2];  // and what it says
 } chart_t;
 
 typedef struct {
@@ -62,6 +68,7 @@ typedef struct {
 #define MAX_TEXTS 12
 static struct { char label[64], value[MAX_SPOKEN]; } g_text[MAX_TEXTS];
 static int g_texts;
+static char g_chart[MAX_SPOKEN];  // the number, its note and the sentence
 
 // ---- Parts ---------------------------------------------------------------------------
 // The panel consists of parts that do not touch each other. Each is drawn blind first, which
@@ -100,6 +107,8 @@ static int region(draw_t *d, region_kind_t kind, int index, float x, float y, fl
     return d->v->hover == kind && d->v->hover_index == index;
 }
 
+static int two_values(const draw_t *d) { return d->v->page == M_NETWORK || d->v->page == M_DISK; }
+
 static int focused(const draw_t *d, region_kind_t kind, int index) { return d->v->focus == kind && d->v->focus_index == index; }
 
 static void say(draw_t *d, float x, float y, float w, float h, const char *label, const char *value) {
@@ -129,10 +138,6 @@ static void hairline(draw_t *d, float x, float y, float w, float h) {  // 0 wide
     gfx_fill(d->c, roundf(x * k) / k, roundf(y * k) / k, w > 0 ? w : 1 / k, h > 0 ? h : 1 / k, d->t->line);
 }
 
-static void mark_selected(draw_t *d, float x, float y, float w, float h, float radius) {  // colors alone say too little to some
-    if (d->v->look & LOOK_CONTRAST) gfx_ring(d->c, x, y, w, h, radius, 1, d->t->ink);
-}
-
 static void mark_focused(draw_t *d, region_kind_t kind, int index, float x, float y, float w, float h, float radius) {
     if (focused(d, kind, index)) gfx_ring(d->c, x, y, w, h, radius, 2, d->t->ink);
 }
@@ -147,21 +152,6 @@ static void draw_gauge(draw_t *d, float x, float y, float w, float h, float frac
     if (fraction > 0) gfx_round(d->c, x, y, fmaxf(w * fminf(fraction, 1), h), h, h / 2, color);
 }
 
-typedef struct {
-    int n, series;
-    level_t level[2][MAX_CHART_COLUMNS];
-} small_t;
-
-static void prepare_series(metric_t m, float (*v)[MAX_CHART_COLUMNS], int n, int series, small_t *out) {
-    float peak = 0, bottom = metric_floor(m);
-    for (int i = 0; i < series * n; i++) peak = fmaxf(peak, v[i / n][i % n]);  // fmaxf ignores NaN
-    float top = metric_scale(m, peak);
-    for (int i = 0; i < n && bottom != 0; i++) v[0][i] = fmaxf(v[0][i] - bottom, 0) + (isnan(v[0][i]) ? NAN : 0);
-    for (int i = 0; i < series; i++) gfx_levels(out->level[i], v[i], n, top - bottom);
-    out->n = n;
-    out->series = series;
-}
-
 static float tile_x(int i) { return PAD + (float)(i % 3) * (TILE_W + TILE_GAP); }
 static float tile_y(int i) { return PAD + (float)(i / 3) * (TILE_H + TILE_GAP); }
 
@@ -171,19 +161,25 @@ static color_t tile_color(const draw_t *d, metric_t m) {
 }
 
 static color_t tile_ground(const draw_t *d, int i) {
-    return d->v->page == i ? d->t->active : d->v->hover == R_TILE && d->v->hover_index == i ? d->t->hover : d->t->card;
+    if (d->v->page == i) return d->v->look & LOOK_CONTRAST ? d->t->active : d->t->card;
+    return d->v->hover == R_TILE && d->v->hover_index == i ? d->t->hover : d->t->card;
 }
 
 static void draw_tile_graph(draw_t *d, int i) {
-    static small_t g[PAGE_COUNT];
-    static float v[2][MAX_CHART_COLUMNS];
+    static struct { int series; level_t level[2][MAX_CHART_COLUMNS]; } g[PAGE_COUNT];
     metric_t m = (metric_t)i;
     float x = tile_x(i) + 8, y = tile_y(i) + 22, w = TILE_W - 16, h = 20;
     if (d->c->print || !d->held) {  // drawing comes right after the fingerprint
+        static float v[2][MAX_CHART_COLUMNS];
         series_t series[2];
-        int count = metric_series(m, series), n = gfx_columns(d->c, w);
-        for (int k = 0; k < count; k++) history_live(series[k], d->s->now, 2, v[k], n);
-        prepare_series(m, v, n, count, &g[i]);
+        int n = gfx_columns(d->c, w);
+        float peak = 0;
+        g[i].series = metric_series(m, series);
+        for (int k = 0; k < g[i].series; k++) {
+            history_live(series[k], d->s->now, 2, v[k], n);
+            for (int j = 0; j < n; j++) peak = fmaxf(peak, v[k][j]);  // fmaxf ignores NaN
+        }
+        for (int k = 0; k < g[i].series; k++) gfx_levels(g[i].level[k], v[k], n, metric_scale(m, peak));
     }
     color_t color = tile_color(d, m);
     gfx_graph(d->c, x, y, w, h, g[i].level[0], 1, color, with_alpha(color, (float)d->t->area / 255));
@@ -207,7 +203,10 @@ static void draw_tile(draw_t *d, int i) {  // the card
     const snapshot_t *s = &d->s->snapshot;
     region(d, R_TILE, i, x, y, TILE_W, TILE_H);
     gfx_card(d->c, x, y, TILE_W, TILE_H, 8, tile_ground(d, i));
-    if (d->v->page == i) mark_selected(d, x, y, TILE_W, TILE_H, 8);
+    if (d->v->page == i) {
+        float in = focused(d, R_TILE, i) ? 2 : 0;  // the keyboard's ring goes around it
+        gfx_ring(d->c, x + in, y + in, TILE_W - 2 * in, TILE_H - 2 * in, 8 - in, d->v->look & LOOK_CONTRAST ? 2 : 1.5f, d->t->metric[m]);
+    }
     mark_focused(d, R_TILE, i, x, y, TILE_W, TILE_H, 8);
     if (!metric_has_graph(m)) draw_gauge(d, x + 8, y + 30, TILE_W - 16, 6, metric_fraction(m, s), tile_color(d, m));
 }
@@ -218,17 +217,28 @@ static const struct { const char *name, *key; int minutes; } kRange[RANGE_COUNT]
 };
 
 static void load_chart(draw_t *d, chart_t *k) {
+    const snapshot_t *s = &d->s->snapshot;
     series_t series[2];
     int minutes = kRange[d->v->range].minutes;
     k->series = metric_series((metric_t)d->v->page, series);
-    k->n = MIN(gfx_columns(d->c, CONTENT), MAX_CHART_COLUMNS);
-    for (int i = 0; i < k->series; i++)
-        if (d->v->range == RANGE_LIVE) {
-            history_live(series[i], d->s->now, minutes * 60.0 / k->n, k->avg[i], k->n);
-            k->stamp[i] = (history_stamp_t){0};
+    k->n = MIN(gfx_columns(d->c, PLOT_W), MAX_CHART_COLUMNS);
+    k->now[0] = metric_fraction((metric_t)d->v->page, s);
+    if (d->v->page == M_NETWORK) k->now[0] = (float)s->net_in, k->now[1] = (float)s->net_out;
+    if (d->v->page == M_DISK) k->now[0] = (float)s->disk_read, k->now[1] = (float)s->disk_write;
+    if (d->v->page == M_POWER) k->now[0] = s->watts > 0 ? s->watts : NAN;
+    for (int i = 0; i < k->series; i++) {
+        if (d->v->range != RANGE_LIVE) {
+            history_minutes_again(series[i], d->s->unix_now, minutes, k->avg[i], k->peak[i], k->n, &k->stamp[i]);
+            continue;
         }
-        else history_minutes_again(series[i], d->s->unix_now, minutes, k->avg[i], k->peak[i], k->n, &k->stamp[i]);
+        history_live(series[i], d->s->now, minutes * 60.0 / k->n, k->avg[i], k->n);
+        k->stamp[i] = (history_stamp_t){0};
+        float *last = &k->avg[i][k->n - 1];  // part of the way to the newest value; the line ends at the dot
+        if (!isnan(*last) && !isnan(k->now[i])) *last = k->now[i];
+    }
     k->cursor = d->v->hover == R_CHART ? MAX(0, MIN((int)(d->v->hover_x * d->c->scale), k->n - 1)) : -1;
+    k->at = k->cursor < 0 ? k->n - 1 : k->cursor;
+    for (int i = 0; i < k->series; i++) k->value[i] = k->cursor < 0 ? k->now[i] : k->avg[i][k->cursor];
 }
 
 static double chart_end(const draw_t *d) {  // minutes are shown whole, the one in progress too
@@ -251,39 +261,14 @@ static void clock_text(const draw_t *d, double unix_time, char out[32]) {
     strlcat(out, time + (time[0] == ' '), 32);
 }
 
-static void axis_value(metric_t m, const config_t *c, float v, char *out) {
-    switch (m) {
-    case M_NETWORK: case M_DISK: fmt_rate(out, v); break;
-    case M_POWER: snprintf(out, FMT_CAP, "%.0f W", (double)v); break;
-    case M_TEMPERATURE: fmt_temperature(out, v, c->fahrenheit); break;
-    default: fmt_percent(out, v);
-    }
-}
-
-// Does the graph's line pass behind a label that starts at x and stands on y?
-static int line_behind(const draw_t *d, const chart_t *k, float top, float x, float y) {
-    for (int i = 0; i < k->series; i++) {
-        float high = INFINITY, low = -INFINITY;
-        for (int j = MAX(0, (int)((x - PAD) * d->c->scale)); j < k->n; j++) {
-            if (isnan(k->avg[i][j])) continue;
-            float at = CHART_TOP + d->chart_h * (1 - fminf(k->avg[i][j] / top, 1));
-            high = fminf(high, at), low = fmaxf(low, at);
-        }
-        if (high < y + 4 && low > y - 10) return 1;
-    }
-    return 0;
-}
-
-static void draw_scale(draw_t *d, const chart_t *k, float top) {  // on top of the graph, which may well reach that high
-    char label[FMT_CAP];
+static void draw_scale(draw_t *d, float top) {
     for (int i = 0; i < 2; i++) {
-        axis_value((metric_t)d->v->page, &d->s->config, top * (i ? 0.5f : 1), label);
-        float right = PAD + CONTENT, y = CHART_TOP + d->chart_h / 2 * (float)i + 11, x = right - gfx_text_width(F_CAPTION, d->c->scale, label) - 5;
-        if (line_behind(d, k, top, x, y)) {
-            if (i && !line_behind(d, k, top, x, y - 14)) y -= 14;  // to the other side of the hairline
-            else gfx_clear(d->c, x, y - 9, right - x, 12);
-        }
-        text(d, F_CAPTION, right - 3, y, ALIGN_RIGHT, 0, label, d->t->ink2);
+        char label[FMT_CAP];
+        float v = top * (i ? 0.5f : 1);
+        if (two_values(d)) fmt_rate_short(label, v);
+        else if (d->v->page == M_POWER) snprintf(label, sizeof label, "%.0f W", (double)v);
+        else fmt_percent(label, v);
+        number(d, F_CAPTION, PAD, PLOT_TOP + d->chart_h / 2 * (float)i + 4, ALIGN_LEFT, label, d->t->ink3);
     }
 }
 
@@ -308,26 +293,25 @@ double panel_mark(range_t range, double unix_now, int i) {
 
 static void draw_axis(draw_t *d) {
     char label[32];
-    for (int i = 0; i < 3; i++) hairline(d, PAD, CHART_TOP + d->chart_h / 2 * (float)i, CONTENT, 0);
+    for (int i = 0; i < 3; i++) hairline(d, PLOT_X, PLOT_TOP + d->chart_h / 2 * (float)i, PLOT_W, 0);
     double span = kRange[d->v->range].minutes * 60.0, end = chart_end(d);
     static double mark[MAX_MARKS];  // drawing comes right after the fingerprint
     static int marks;
     if (d->c->print || !d->held)
         for (marks = 0; marks < MAX_MARKS && (mark[marks] = panel_mark(d->v->range, d->s->unix_now, marks)) > end - span;) marks++;
     for (int i = 0; i < marks; i++) {
-        float x = PAD + CONTENT * (float)(1 - (end - mark[i]) / span);
-        if (x < PAD + 16 || x > PAD + CONTENT - 16) continue;
+        float x = PLOT_X + PLOT_W * (float)(1 - (end - mark[i]) / span);
+        if (x < PLOT_X + 16 || x > PAD + CONTENT - 16) continue;
         time_t t = (time_t)mark[i];
         if (d->v->range == RANGE_LIVE) snprintf(label, sizeof label, "%d min", i);
         else if (d->v->range == RANGE_WEEK) { struct tm day; localtime_r(&t, &day); strftime(label, sizeof label, "%a", &day); }
         else clock_text(d, mark[i], label);
-        hairline(d, x, CHART_TOP, 0, d->chart_h);
-        text(d, F_CAPTION, x, CHART_TOP + d->chart_h + 12, ALIGN_CENTER, 0, label, d->t->ink3);
+        hairline(d, x, PLOT_TOP, 0, d->chart_h);
+        text(d, F_CAPTION, x, PLOT_TOP + d->chart_h + 12, ALIGN_CENTER, 0, label, d->t->ink3);
     }
 }
 
 static void draw_chart(draw_t *d, int unused) {
-    (void)unused;
     static level_t level[3][MAX_CHART_COLUMNS];  // drawing comes right after the fingerprint
     static float top;
     const chart_t *k = d->chart;
@@ -337,40 +321,42 @@ static void draw_chart(draw_t *d, int unused) {
     float peak = -1;
     for (int i = 0; i < k->series; i++)
         for (int j = 0; j < k->n; j++) peak = fmaxf(peak, live ? k->avg[i][j] : k->peak[i][j]);
+    if (peak >= 0)
+        for (int i = 0; i < k->series; i++) peak = fmaxf(peak, k->now[i]);  // may be above the last column's average
     if (fresh) {
         top = metric_scale(m, peak);
         for (int i = 0; i < k->series; i++) gfx_levels(level[i], k->avg[i], k->n, top);
         if (!live) gfx_levels(level[2], k->peak[0], k->n, top);
     }
     draw_axis(d);
-    if (peak < 0) text(d, F_BODY, PAD + CONTENT / 2, CHART_TOP + d->chart_h / 2 + 4, ALIGN_CENTER, 0, "No history yet", d->t->ink3);
+    if (peak < 0) text(d, F_BODY, PLOT_X + PLOT_W / 2, PLOT_TOP + d->chart_h / 2 + 4, ALIGN_CENTER, 0, "No history yet", d->t->ink3);
     // Behind it, faintly, the peaks of what is averaged.
-    if (!live) gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level[2], 0, 0, with_alpha(color, 0.22f));
-    gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level[0], 1.5f, color, with_alpha(color, (float)d->t->area / 255 * 0.8f));
-    if (k->series > 1) gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level[1], 1.5f, d->t->ink2, 0);
-    draw_scale(d, k, top);
-    region(d, R_CHART, 0, PAD, CHART_TOP, CONTENT, d->chart_h);
-    if (k->cursor < 0) return;
-    float x = PAD + (float)k->cursor / d->c->scale;
-    gfx_fill(d->c, x, CHART_TOP, 1, d->chart_h, d->t->ink2);
+    if (!live) gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[2], 0, 0, with_alpha(color, 0.22f));
+    gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[0], 1.5f, color, with_alpha(color, (float)d->t->area / 255 * 0.8f));
+    if (k->series > 1) gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[1], 1.5f, d->t->ink2, 0);
+    draw_scale(d, top);
+    region(d, R_CHART, 0, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h);
+    if (peak < 0) return;
+    // The number above stands on this point.
+    float x = PLOT_X + ((float)k->at + 0.5f) / d->c->scale, base = PLOT_TOP + d->chart_h;
     for (int i = 0; i < k->series; i++) {
-        float v = k->avg[i][k->cursor];
+        float v = k->value[i], rise = isnan(v) ? 0 : d->chart_h * fminf(v / top, 1);
+        float y = base - roundf(rise * d->c->scale) / d->c->scale;  // whole pixels: less than that is no reason to draw again
+        if (!i) gfx_fill(d->c, x - 0.75f, CHART_AT, 1.5f, y - CHART_AT, isnan(v) ? d->t->ink3 : color);
         if (isnan(v)) continue;
-        float y = CHART_TOP + d->chart_h * (1 - fminf(v / top, 1));
-        gfx_round(d->c, x - 3, y - 3, 7, 7, 3.5f, d->t->ink | 0xff000000);
-        gfx_round(d->c, x - 2, y - 2, 5, 5, 2.5f, i ? 0xff808080 : color);
+        gfx_round(d->c, x - 3.5f, y - 3.5f, 7, 7, 3.5f, d->t->ink | 0xff000000);
+        gfx_round(d->c, x - 2.5f, y - 2.5f, 5, 5, 2.5f, i ? 0xff808080 : color);
     }
 }
 
-// ---- The number above the chart --------------------------------------------------------
+// ---- The title and the number ----------------------------------------------------------
 static void hero_text(metric_t m, float v, char *out) {
-    if (isnan(v)) strlcpy(out, "No data", FMT_CAP);
-    else if (m == M_NETWORK || m == M_DISK) fmt_rate(out, v);
+    if (m == M_NETWORK || m == M_DISK) fmt_rate(out, v);
     else if (m == M_POWER) fmt_watts(out, v);
     else fmt_percent(out, v);
 }
 
-static void cursor_caption(const draw_t *d, const chart_t *k, char *out, size_t cap) {
+static void cursor_sentence(const draw_t *d, const chart_t *k, char *out, size_t cap) {
     if (d->v->range == RANGE_LIVE) {
         int ago = (int)(300.0 * (k->n - 1 - k->cursor) / k->n);
         if (ago < 60) snprintf(out, cap, "%d s ago", ago);
@@ -387,53 +373,73 @@ static void cursor_caption(const draw_t *d, const chart_t *k, char *out, size_t 
         snprintf(out, cap, "%s, peak %s", when, peak);
     }
     if (d->v->page == M_CPU && history_top(t - half, t + half, top, sizeof top, &cores)) {
-        strlcat(out, ", mostly ", cap);
+        strlcat(out, ", ", cap);
         strlcat(out, top, cap);
     }
 }
 
-// What the chart's end shows, or the point under the mouse. With two series each has a line
-// of its own, and the dots in front are the key to the chart.
-static void draw_hero(draw_t *d, int unused) {
-    (void)unused;
-    const chart_t *k = d->chart;
-    metric_t m = (metric_t)d->v->page;
+static const char *connection(const snapshot_t *s) { return s->network[0] ? s->network : s->interface; }
+
+static void sentence(const draw_t *d, const chart_t *k, char *out, size_t cap) {
     const snapshot_t *s = &d->s->snapshot;
-    static const char *const kind[M_COUNT][2] = {[M_NETWORK] = {"in", "out"}, [M_DISK] = {"read", "write"}};
-    float now[2] = {metric_fraction(m, s), 0};
-    char value[FMT_CAP], caption[96] = "";
-    if (m == M_NETWORK) now[0] = (float)s->net_in, now[1] = (float)s->net_out;
-    if (m == M_DISK) now[0] = (float)s->disk_read, now[1] = (float)s->disk_write;
-    if (m == M_POWER) now[0] = s->watts > 0 ? s->watts : NAN;
-    if (k->cursor >= 0) cursor_caption(d, k, caption, sizeof caption);
-    else if (k->series == 1) metric_sentence(m, s, caption, sizeof caption);
+    metric_t m = (metric_t)d->v->page;
+    if (k->cursor >= 0) cursor_sentence(d, k, out, cap);
+    else if (m == M_NETWORK) strlcpy(out, s->online ? connection(s) : "Not connected", cap);
+    else if (m == M_DISK) {
+        char used[FMT_CAP], free[FMT_CAP];
+        fmt_percent(used, metric_fraction(m, s));
+        fmt_bytes(free, (double)s->disk_free);
+        snprintf(out, cap, "%s used, %s free", used, free);
+    } else metric_sentence(m, s, out, cap);
+}
 
-    for (int i = 0; i < k->series; i++) {
-        float x = PAD, y = i ? CAPTION_BASELINE : HERO_BASELINE;
-        if (k->cursor < 0 && isnan(now[i])) strlcpy(value, "--", sizeof value);
-        else hero_text(m, k->cursor < 0 ? now[i] : k->avg[i][k->cursor], value);
-        char label[64], spoken[MAX_SPOKEN];
-        snprintf(label, sizeof label, k->series > 1 ? "%s %s" : "%s", metric_name(m), kind[m][i]);
-        snprintf(spoken, sizeof spoken, caption[0] ? "%s, %s" : "%s", value, caption);
-        say(d, PAD, i ? y - 11 : y - 20, 180, i ? 14 : 24, label, spoken);
-        if (k->series > 1) {
-            gfx_round(d->c, x, y - (i ? 7.5f : 11), 7, 7, 3.5f, i ? d->t->ink2 : d->t->metric[m]);
-            x += 12;
-        }
-        x += number(d, i ? F_BODY_STRONG : F_HERO, x, y, ALIGN_LEFT, value, d->t->ink) + 4;
-        if (k->series > 1) text(d, F_BODY, x, y, ALIGN_LEFT, 0, kind[m][i], d->t->ink2);
-    }
-    text(d, F_BODY, k->series > 1 ? PAD + CONTENT : PAD, CAPTION_BASELINE, k->series > 1 ? ALIGN_RIGHT : ALIGN_LEFT, CONTENT, caption, d->t->ink2);
-
-    float w = 27, y = HERO_BASELINE - 16;
+static void draw_title(draw_t *d, const char *sentence) {
+    float w = 27, y = TITLE_BASELINE - 13, ranges = PAD + CONTENT - w * RANGE_COUNT;
+    float x = PAD + text(d, F_BODY_STRONG, PAD, TITLE_BASELINE, ALIGN_LEFT, 0, metric_name((metric_t)d->v->page), d->t->ink) + 6;
+    text(d, F_BODY, x, TITLE_BASELINE, ALIGN_LEFT, ranges - 6 - x, sentence, d->t->ink2);
     for (int i = 0; i < RANGE_COUNT; i++) {
-        float x = PAD + CONTENT - w * (float)(RANGE_COUNT - i);
-        int hover = region(d, R_RANGE, i, x, y, w, 18), on = (int)d->v->range == i;
+        int hover = region(d, R_RANGE, i, x = ranges + w * (float)i, y, w, 18), on = (int)d->v->range == i;
         if (on || hover) gfx_round(d->c, x, y, w, 18, 5, on ? d->t->active : d->t->card);
-        if (on) mark_selected(d, x, y, w, 18, 5);
+        if (on && d->v->look & LOOK_CONTRAST) gfx_ring(d->c, x, y, w, 18, 5, 1, d->t->ink);  // the shade alone says too little to some
         mark_focused(d, R_RANGE, i, x, y, w, 18, 5);
         text(d, F_CAPTION, x + w / 2, y + 12.5f, ALIGN_CENTER, 0, kRange[i].key, on ? d->t->ink : d->t->ink2);
     }
+}
+
+// The number stands on the point of the chart it is about: now, or what is under the mouse.
+// Beside it, on the side with more room, a note: "now", or what the second series has there.
+static void draw_hero(draw_t *d, int unused) {
+    static const char *const kWord[M_COUNT][2][2] = {  // around the second value, if the note is right of the number, and left of it
+        [M_NETWORK] = {{"in,", "out"}, {"", "out, in"}}, [M_DISK] = {{"read,", "write"}, {"", "write, read"}},
+    };
+    const chart_t *k = d->chart;
+    metric_t m = (metric_t)d->v->page;
+    int none = isnan(k->value[0]), two = k->series > 1 && !none, left = k->at >= k->n / 2;  // left: that is where the note is
+    float scale = d->c->scale, x = PLOT_X + ((float)k->at + 0.5f) / scale, dot = 0, second = 0;
+    char value[FMT_CAP], other[FMT_CAP] = "--", said[96];
+    const char *before = two ? kWord[m][left][0] : none || k->cursor >= 0 ? "" : "now", *after = two ? kWord[m][left][1] : "";
+    if (none) strlcpy(value, k->cursor < 0 ? "--" : "No data", sizeof value);
+    else hero_text(m, k->value[0], value);
+    if (two && !isnan(k->value[1])) hero_text(m, k->value[1], other);
+    sentence(d, k, said, sizeof said);
+    draw_title(d, said);
+
+    float w = gfx_number_width(F_HERO, scale, value), note = before[0] ? gfx_text_width(F_BODY, scale, before) : 0;
+    if (two) {
+        dot = note + (note > 0 ? 5 : 0);
+        second = dot + 11 + gfx_number_width(F_BODY, scale, other) + 4;
+        note = second + gfx_text_width(F_BODY, scale, after);
+    }
+    float block = w + (note > 0 ? 7 + note : 0), start = fmaxf(PAD, fminf(left ? x - block : x, PAD + CONTENT - block));
+    number(d, F_HERO, left ? start + block - w : start, HERO_BASELINE, ALIGN_LEFT, value, d->t->ink);
+    x = left ? start : start + w + 7;
+    if (before[0]) text(d, F_BODY, x, HERO_BASELINE, ALIGN_LEFT, 0, before, d->t->ink2);
+    if (two) {
+        gfx_round(d->c, x + dot, HERO_BASELINE - 7.5f, 7, 7, 3.5f, d->t->ink2);
+        number(d, F_BODY, x + dot + 11, HERO_BASELINE, ALIGN_LEFT, other, d->t->ink2);
+        text(d, F_BODY, x + second, HERO_BASELINE, ALIGN_LEFT, 0, after, d->t->ink2);
+        snprintf(g_chart, sizeof g_chart, "%s %s %s %s, %s", value, kWord[m][0][0], other, kWord[m][0][1], said);
+    } else snprintf(g_chart, sizeof g_chart, before[0] ? "%s, %s, %s" : "%s, %.0s%s", value, before, said);
 }
 
 // ---- Facts ---------------------------------------------------------------------------
@@ -442,7 +448,7 @@ static float highest(const draw_t *d, const chart_t *k, series_t s) {
     static float avg[LIVE_SECONDS], peak[LIVE_SECONDS];
     int minutes = kRange[d->v->range].minutes, live = d->v->range == RANGE_LIVE, n = live ? minutes * 60 : minutes;
     const float *v = live ? avg : peak;
-    if (n >= k->n) v = live ? k->avg[0] : k->peak[0], n = k->n;
+    if (!live && n >= k->n) v = k->peak[0], n = k->n;
     else if (live) history_live(s, d->s->now, 1, avg, n);
     else history_minutes(s, d->s->unix_now, minutes, avg, peak, n);
     float most = 0;
@@ -491,7 +497,7 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
     case M_NETWORK:
         fmt_bytes(FACT("Received today", 0), history_total(H_NET_IN, today, now));
         fmt_bytes(FACT("Sent today", 0), history_total(H_NET_OUT, today, now));
-        strlcpy(FACT("Connection", 0), !s->online ? "None" : s->network[0] ? s->network : s->interface, FACT_CAP);
+        strlcpy(FACT("Connection", 0), s->online ? connection(s) : "None", FACT_CAP);
         strlcpy(FACT("Address", 0), s->address[0] ? s->address : "--", FACT_CAP);
         break;
     case M_DISK:
@@ -525,7 +531,6 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
 }
 
 static void draw_facts(draw_t *d, int unused) {
-    (void)unused;
     const fact_t *f = d->fact;
     int n = d->facts;
     float w = (CONTENT - 16) / 2;
@@ -589,7 +594,6 @@ static void draw_parts(draw_t *d, const part_t *p, int n, double total) {
 }
 
 static void draw_extra(draw_t *d, int unused) {
-    (void)unused;
     const snapshot_t *s = &d->s->snapshot;
     color_t color = d->t->metric[d->v->page], rest = d->t->track;
     switch (d->v->page) {
@@ -650,22 +654,20 @@ static void app_values(int page, const app_t *a, char first[FMT_CAP], char secon
     }
 }
 
-static int two_values(const draw_t *d) { return d->v->page == M_NETWORK || d->v->page == M_DISK; }
 #define APPS_RIGHT (PAD + CONTENT - 6)
 #define APPS_COLUMN 66.0f
 
 static void draw_apps(draw_t *d, int unused) {  // all but the rows
-    (void)unused;
-    static const char *const title[PAGE_COUNT][3] = {
-        [M_CPU] = {"Apps", "100% = one core"}, [M_GPU] = {"Apps", "of the GPU"}, [M_MEMORY] = {"Apps", "in memory"},
-        [M_NETWORK] = {"Apps", "in", "out"},   [M_DISK] = {"Apps", "read", "write"}, [M_POWER] = {"Apps", "CPU power"},
+    static const char *const title[PAGE_COUNT][2] = {
+        [M_CPU] = {"100% = one core"}, [M_GPU] = {"of the GPU"}, [M_MEMORY] = {"in memory"},
+        [M_NETWORK] = {"in", "out"},   [M_DISK] = {"read", "write"}, [M_POWER] = {"CPU power"},
     };
     const state_t *s = d->s;
     int page = d->v->page, two = two_values(d);
     float y = d->apps_top, right = APPS_RIGHT, column = APPS_COLUMN;
-    text(d, F_CAPTION, PAD, y + 10, ALIGN_LEFT, 0, title[page][0], d->t->ink2);
-    text(d, F_CAPTION, two ? right - column : right, y + 10, ALIGN_RIGHT, 0, title[page][1], d->t->ink3);
-    if (two) text(d, F_CAPTION, right, y + 10, ALIGN_RIGHT, 0, title[page][2], d->t->ink3);
+    text(d, F_CAPTION, PAD, y + 10, ALIGN_LEFT, 0, "Apps", d->t->ink2);
+    text(d, F_CAPTION, two ? right - column : right, y + 10, ALIGN_RIGHT, 0, title[page][0], d->t->ink3);
+    if (two) text(d, F_CAPTION, right, y + 10, ALIGN_RIGHT, 0, title[page][1], d->t->ink3);
     y += 16;
     if (!d->apps)
         text(d, F_BODY, PAD + CONTENT / 2, y + fminf(44, ROW_H / 2 * (float)d->rows + 4), ALIGN_CENTER, 0, s->page == page && s->apps_ready ? "Nothing to see right now" : "Measuring", d->t->ink3);
@@ -693,7 +695,6 @@ static void draw_row(draw_t *d, int i) {
 
 // ---- The whole panel -------------------------------------------------------------------
 static void draw_footer(draw_t *d, int unused) {
-    (void)unused;
     static const struct { region_kind_t kind; const char *name; } button[] = {{R_ACTIVITY_MONITOR, "Activity Monitor"}, {R_SETTINGS, "Settings"}};
     hairline(d, PAD, d->footer_top, CONTENT, 0);
     for (int i = 0; i < 2; i++) {
@@ -719,7 +720,7 @@ int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t ou
     float extra = extra_height(v, &s->snapshot), apps_end = row_y(&d, d.rows);
     d.extra_top = d.apps_top - SECTION_GAP - extra;
     d.facts_top = d.extra_top - (extra > 0 ? SECTION_GAP : 0) - FACT_H * (float)((d.facts + 1) / 2);
-    d.chart_h = d.facts_top - 22 - CHART_TOP;
+    d.chart_h = d.facts_top - 22 - PLOT_TOP;
 
     for (int i = 0; i < PAGE_COUNT; i++) {
         float x = tile_x(i), y = tile_y(i);
@@ -730,9 +731,9 @@ int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t ou
         part(&d, PART_GRAPH + i, i, draw_tile_graph, x + 8, y + 22, TILE_W - 16, 20, tile_ground(&d, i));
     }
     // From the tiles to the footer every part takes the full width and begins where the one above ends.
-    const float tiles_end = PAD + 2 * TILE_H + TILE_GAP, chart_at = CHART_TOP - 6;
-    part(&d, PART_HERO, 0, draw_hero, 0, tiles_end, PANEL_WIDTH, chart_at - tiles_end, 0);
-    part(&d, PART_CHART, 0, draw_chart, 0, chart_at, PANEL_WIDTH, d.facts_top - chart_at, 0);
+    const float tiles_end = PAD + 2 * TILE_H + TILE_GAP;
+    part(&d, PART_HERO, 0, draw_hero, 0, tiles_end, PANEL_WIDTH, CHART_AT - tiles_end, 0);
+    part(&d, PART_CHART, 0, draw_chart, 0, CHART_AT, PANEL_WIDTH, d.facts_top - CHART_AT, 0);
     part(&d, PART_FACTS, 0, draw_facts, 0, d.facts_top, PANEL_WIDTH, d.extra_top - d.facts_top, 0);
     part(&d, PART_EXTRA, 0, draw_extra, 0, d.extra_top, PANEL_WIDTH, d.apps_top - d.extra_top, 0);
     // Without rows there is a word in their place.
@@ -764,9 +765,7 @@ void panel_describe(const region_t *r, const view_t *v, const state_t *s, char l
     case R_RANGE: strlcpy(label, kRange[r->index].name, 64); break;
     case R_CHART:
         snprintf(label, 64, "%s, last %s", metric_name((metric_t)v->page), kRange[v->range].name);
-        metric_value((metric_t)v->page, &s->snapshot, &s->config, value);
-        strlcat(value, ", ", MAX_SPOKEN);
-        metric_sentence((metric_t)v->page, &s->snapshot, value + strlen(value), MAX_SPOKEN - strlen(value));
+        strlcpy(value, g_chart, MAX_SPOKEN);
         break;
     case R_APP:
         if (!(app = panel_app(v, s, r->index))) break;
