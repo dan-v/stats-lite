@@ -30,6 +30,9 @@ jobs:
       - name: Test
         run: make -j4 test
 
+      - name: Is the core dearer than before?
+        run: make cost
+
       - name: Package
         run: |
           mkdir dist && ditto build/StatsLite.app "dist/Stats Lite.app"

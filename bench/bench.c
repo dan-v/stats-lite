@@ -1,15 +1,15 @@
 // What the core costs, without the app: every operation in instructions, and the engine in
 // every state on the real clock.
 //
-//   bench ops               one reading of every source, one drawing of everything
-//   bench engine [seconds]  the engine, so many seconds in each state (8), more in the quiet ones
+//   bench ops               one reading of every source and of a process, one drawing of everything
+//   bench engine [seconds]  the engine and what it has drawn, so many seconds in each state (8),
+//                           more in the quiet ones
+#include "app.h"
 #include "demo.h"
-#include "engine.h"
 #include "history.h"
 #include "meter.h"
-#include "panel.h"
-#include "strip.h"
-#include "theme.h"
+#include "metric.h"
+#include "processes.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,9 +55,25 @@ static void sources(void) {
     }
 }
 
+static void processes(void) {
+    static pid_t pid[16384];
+    int n = processes_list(pid, 16384), mine = 0, others = 0, of_job = 0;
+    job_t job = JOB_NONE;
+    use_t use;
+    for (int i = 0; i < n; i++) {
+        job_t j = process_job(pid[i]);
+        if (!process_use(pid[i], j, 0, &use)) continue;
+        if (j == JOB_OWN) mine++;
+        else others++, of_job = pid[i], job = j;
+    }
+    printf("Processes: %d, %d can be read by themselves, %d as part of a job\n", n, mine, others);
+    COST("list of all", processes_list(pid, 16384));
+    COST("one by itself", process_use(getpid(), JOB_OWN, 0, &use));
+    if (of_job) COST("one as part of its job", process_use(of_job, job, 0, &use));
+}
+
 static void drawing(void) {
     static state_t s;
-    static region_t region[MAX_REGIONS];
     config_default(&s.config);
     demo_snapshot(&s.snapshot);
     demo_history();
@@ -65,43 +81,24 @@ static void drawing(void) {
     s.unix_now = DEMO_UNIX;
 
     printf("One drawing, in thousands of instructions\n");
-    strip_layout_t layout;
-    sheet_t sheet = {0};
-    strip_layout(&s.config, &s.snapshot, &layout);
-    strip_reset(&sheet, &layout, 2);
     int k = 0;
 #define NEXT (k++, s.now += 2, s.snapshot.cpu = 0.2f + (float)(k % 7) * 0.03f, s.snapshot.gpu = 0.1f + (float)(k % 5) * 0.02f, \
               history_add(H_CPU, s.now, DEMO_UNIX, 2, s.snapshot.cpu), history_add(H_GPU, s.now, DEMO_UNIX, 2, s.snapshot.gpu), history_add(H_MEMORY, s.now, DEMO_UNIX, 2, 0.6f))
-    for (int i = 0; i < 20; i++) NEXT, strip_draw(&sheet, &layout, &s.config, &s.snapshot, s.now, LOOK_DARK);
-    COST("menu bar, 3 tiles", NEXT; strip_draw(&sheet, &layout, &s.config, &s.snapshot, s.now, LOOK_DARK));
-    sheet_free(&sheet);
-
-    int w = (int)PANEL_WIDTH * 2, h = (int)PANEL_HEIGHT * 2;
-    canvas_t c = {calloc((size_t)w * (size_t)h, 4), w, w, h, 2};
-    for (int page = 0; page < PAGE_COUNT; page++) {
+    for (int i = 0; i < 20; i++) NEXT, draw_strip(&s);
+    COST("menu bar, 3 tiles", NEXT; draw_strip(&s));
+    for (s.page = 0; s.page < PAGE_COUNT; s.page++) {
         char name[32];
-        view_t v = {.page = page, .look = LOOK_DARK};
-        s.page = page;
-        s.apps = demo_apps((usage_t)page, s.app, APP_ROWS);
-        snprintf(name, sizeof name, "panel, %s", metric_name((metric_t)page));
-        panel_draw(&c, &v, &s, region, NULL, NULL, NULL);
-        COST(name, panel_draw(&c, &v, &s, region, NULL, NULL, NULL));
+        s.apps = demo_apps((usage_t)s.page, s.app, APP_ROWS);
+        snprintf(name, sizeof name, "panel, %s", metric_name((metric_t)s.page));
+        for (int i = 0; i < 20; i++) NEXT, draw_panel(&s, 1);
+        COST(name, NEXT; draw_panel(&s, 1));
+        for (int i = 0; i < FRAMES; i++) NEXT, draw_panel(&s, 0);
+        COST("  only what changed", NEXT; draw_panel(&s, 0));
     }
-    free(c.px);
     printf("  %-28s %8.1f KB\n", "text caches", (double)gfx_cache_bytes() / 1024);
 }
 
 // ---- The engine --------------------------------------------------------------------------
-static sheet_t g_sheet;
-static strip_layout_t g_layout;
-
-static void updated(unsigned sources) {  // what the app does, up to handing the picture to Core Animation
-    (void)sources;
-    const state_t *s = engine_lock();
-    strip_draw(&g_sheet, &g_layout, &s->config, &s->snapshot, s->now, LOOK_DARK);
-    engine_unlock();
-}
-
 static void measure(const char *name, int visible, int page, double seconds) {
     meter_t a, b;
     engine_watch(visible, page);
@@ -117,13 +114,9 @@ static void measure(const char *name, int visible, int page, double seconds) {
 static void engine(double seconds) {
     config_t c;
     config_default(&c);
-    engine_init(&c, NULL, (engine_events_t){updated, NULL});
-    const state_t *s = engine_lock();
-    strip_layout(&c, &s->snapshot, &g_layout);
-    strip_reset(&g_sheet, &g_layout, 2);
-    engine_unlock();
+    engine_init(&c, NULL, (engine_events_t){draw_app, NULL});
     engine_start();
-    printf("The engine, in thousands of instructions per second\n");
+    printf("The engine and its drawings, in thousands of instructions per second\n");
     measure("menu bar", 1, -1, seconds * 2);
     for (int page = 0; page < PAGE_COUNT; page++) {
         char name[32];
@@ -135,7 +128,7 @@ static void engine(double seconds) {
 
 int main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "";
-    if (!strcmp(what, "ops")) return sources(), drawing(), 0;
+    if (!strcmp(what, "ops")) return sources(), processes(), drawing(), 0;
     if (!strcmp(what, "engine")) return engine(argc > 2 ? atof(argv[2]) : 8), 0;
     return fprintf(stderr, "usage: bench ops | bench engine [seconds]\n"), 2;
 }

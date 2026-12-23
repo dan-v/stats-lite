@@ -8,6 +8,7 @@
 #   make pictures   docs/*.png, from invented data
 #   make check      our readings next to those of Apple's own tools (about a minute)
 #   make bench      what the core costs, without the app (about 3 minutes)
+#   make cost       whether the core has become dearer, counted instead of measured (seconds)
 BUILD    ?= build
 APP      := $(BUILD)/StatsLite.app
 BIN      := $(APP)/Contents/MacOS/StatsLite
@@ -96,9 +97,23 @@ bench: build/bench
 	./build/bench ops
 	./build/bench engine
 
-build/bench: bench/bench.c bench/meter.h tools/demo.c $(CORE) src/core/*.h Makefile
+build/bench: bench/bench.c bench/app.h bench/meter.h tools/demo.c $(CORE) src/core/*.h Makefile
 	@mkdir -p $(dir $@)
 	clang $(CFLAGS) -Itools $< tools/demo.c $(CORE) $(LDFLAGS) -o $@
+
+# Every block of code of the core reports that it ran. Without the optimizations that turn
+# loops into something else, so that the count follows the source and not the compiler's mood.
+COSTFLAGS := -fsanitize-coverage=trace-pc-guard -fno-builtin -fno-vectorize -fno-slp-vectorize -fno-unroll-loops
+
+cost: build/cost/cost
+	./$< bench/cost.txt
+
+cost-accept: build/cost/cost
+	./$< bench/cost.txt --accept
+
+build/cost/cost: bench/cost.c bench/app.h tools/demo.c $(CORE) src/core/*.h Makefile
+	@$(MAKE) TESTDIR=build/cost SANITIZE="$(COSTFLAGS)" build/cost/libcore.a
+	clang $(CFLAGS) -Itools $< tools/demo.c build/cost/libcore.a $(LDFLAGS) -o $@
 
 pictures: build/snapshot
 	./build/snapshot docs
@@ -110,4 +125,4 @@ build/snapshot: tools/snapshot.c tools/demo.c $(CORE) src/core/*.h tools/demo.h 
 clean:
 	rm -rf build
 
-.PHONY: all install dev test tests threads leaks check bench pictures clean
+.PHONY: all install dev test tests threads leaks check bench cost cost-accept pictures clean

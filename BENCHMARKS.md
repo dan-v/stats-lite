@@ -72,8 +72,11 @@ A minute like this holds one look at every process while the CPU is busy, which 
 
 ```sh
 make bench                                  # the core without the app, about 3 minutes
+make cost                                   # is the core dearer than bench/cost.txt says? Seconds, and in CI
 bench/compare.sh old.app new.app            # two builds of the app, in turns
 ```
+
+`make cost` measures nothing. It runs the real engine and drawing on an invented clock and machine, and counts the blocks of code that run, the questions to the kernel and the processes asked, so the numbers are the same every time. One of them a tenth higher fails.
 
 `compare.sh` gives the copies bundle IDs of their own and ends only what it started. It prints the median of steps of four seconds, which is what updates cost, and the mean, which includes rare work. The first 20 seconds do not count: every digit is rasterized when first shown.
 
