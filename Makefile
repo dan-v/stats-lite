@@ -1,4 +1,9 @@
 # Stats Lite — build with the Command Line Tools only (no Xcode project).
+#
+# Work in progress: the core in src/core is new, but src/app/main.m and tests/test_core.c are
+# still the ones for the old core. Until they are replaced `make` and `make test` fail; use
+# `make scratch`, which builds the programs in tools/scratch against the new core.
+#
 #   make            build build/StatsLite.app (release, ad-hoc signed)
 #   make run        build and launch
 #   make test       unit tests for the C core
@@ -6,8 +11,8 @@
 BUILD    ?= build
 APP      := $(BUILD)/StatsLite.app
 BIN      := $(APP)/Contents/MacOS/StatsLite
-CORE     := src/core/fastio.c src/core/sampler.c src/core/smc.c src/core/procs.c src/core/gpuprocs.c src/core/render.c src/core/history.c src/core/blit.c src/core/panel.c src/core/blit_arm64.S
-APPSRC   := src/app/main.m
+CORE     := $(wildcard src/core/*.c)
+APPSRC   := $(wildcard src/app/*.m)
 ARCH     ?= arm64
 STRIP    ?= strip -x
 MINOS    := 13.0
@@ -41,7 +46,10 @@ build/test_core: tests/test_core.c $(CORE) src/core/*.h
 	clang $(CFLAGS) -O1 -fsanitize=address,undefined tests/test_core.c $(CORE) -framework CoreText -framework CoreGraphics \
 	  -framework IOKit -framework CoreFoundation -framework SystemConfiguration -framework CoreServices -framework IOSurface -o $@
 
+scratch:
+	tools/scratch/build.sh
+
 clean:
 	rm -rf build
 
-.PHONY: all run test clean
+.PHONY: all run test scratch clean
