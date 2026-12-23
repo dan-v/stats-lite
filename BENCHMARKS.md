@@ -34,7 +34,7 @@ To repeat it, with the screen on and unlocked, in about 20 minutes:
 make && python3 bench/rivals.py --chart
 ```
 
-It downloads the apps from their releases, checks them against the checksums in the script, and runs each as a re-signed copy with a bundle ID and a home folder of its own, so installed apps and their settings are not touched. Windows the copies open are closed again. It ends only what it started. `--only lite,stats` picks apps, `--rounds` and `--seconds` change the length.
+It downloads the apps from their releases, checks them against the checksums in the script, and runs each as a re-signed copy with a bundle ID and a home folder of its own, so installed apps and their settings are not touched. What an app's Info.plist sets for its environment holds here too, for every app. Windows the copies open are closed again. It ends only what it started. `--only lite,stats` picks apps, `--rounds` and `--seconds` change the length.
 
 ## The core
 
@@ -83,6 +83,7 @@ bench/compare.sh old.app new.app            # two builds of the app, in turns
 |---|---|---|
 | Compare layouts without their unused bytes | before, the item was laid out again on nearly every update, 230 k each time on the main thread | yes |
 | Add the main menu with the settings window instead of at launch | setting it loads Writing Tools, SwiftUI and 400 more libraries; 13.7 to 11.8 MB | yes |
+| `MallocSpaceEfficient` in Info.plist, an allocator that hands memory back sooner | after 3 minutes 11.5 instead of 13.9 MB with the item, 23.3 instead of 26.0 MB with the panel, for 1 to 5% more instructions. The switch is undocumented, so a new macOS may ignore it. It works when the app is opened as in Finder; a launch at login was not checked | yes |
 | Read an idle GPU every other time | about 50 k/s less | yes |
 | Load UserNotifications and ServiceManagement when needed | AppKit has all but one of their libraries loaded already; no gain | no |
 | Release the panel's window after closing | 22.8 MB instead of 22.7 | no |

@@ -108,7 +108,8 @@ def prepare(key, app, scratch):
     support = home / "Library/Application Support"
     support.mkdir(parents=True)
     (home / "Library/Preferences").mkdir()
-    environment = os.environ | {"HOME": str(home), "CFFIXED_USER_HOME": str(home)}
+    # Started without Launch Services, so what an app asks of them in its Info.plist is up to us.
+    environment = os.environ | plist.get("LSEnvironment", {}) | {"HOME": str(home), "CFFIXED_USER_HOME": str(home)}
     for name, value in app.get("defaults", {}).items():
         kind = "-bool" if isinstance(value, bool) else "-int" if isinstance(value, int) else "-float" if isinstance(value, float) else "-string"
         run("defaults", "write", bundle_id, name, kind, str(value).lower() if kind == "-bool" else value, env=environment)

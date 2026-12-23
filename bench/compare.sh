@@ -29,7 +29,8 @@ copy() {
     codesign -f -s - "$TMP/$2.app" 2>/dev/null
 }
 start() {  # settings for this version, and the ones version 0.1 understands
-    "$TMP/$1.app/Contents/MacOS/StatsLite" -tiles "cpu:$STYLE,gpu:$STYLE,memory:$STYLE" -refresh 2 -alerts 0 \
+    thrifty=$(plutil -extract LSEnvironment.MallocSpaceEfficient raw "$TMP/$1.app/Contents/Info.plist" 2>/dev/null) || thrifty=
+    env ${thrifty:+MallocSpaceEfficient=$thrifty} "$TMP/$1.app/Contents/MacOS/StatsLite" -tiles "cpu:$STYLE,gpu:$STYLE,memory:$STYLE" -refresh 2 -alerts 0 \
         -modules cpu,gpu,mem -style.cpu $OLD -style.gpu $OLD -style.mem $OLD -interval 2 -historyPath "$TMP/$1.history" 2>/dev/null &
     PIDS="$PIDS $!"
 }
