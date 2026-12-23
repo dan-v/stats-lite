@@ -31,7 +31,9 @@ $(BIN): $(CORE) $(APPSRC) src/core/*.h Makefile
 	clang $(OBJCFLAGS) $(APPSRC) $(CORE) $(LDFLAGS) -o $@
 	$(STRIP) $@
 
-$(APP): $(BIN) resources/Info.plist
+$(APP): $(BIN) resources/Info.plist resources/AppIcon.icns
+	@mkdir -p $(APP)/Contents/Resources
+	cp resources/AppIcon.icns $(APP)/Contents/Resources/
 	cp resources/Info.plist $(APP)/Contents/Info.plist
 	plutil -replace CFBundleIdentifier -string $(BUNDLE_ID) $(APP)/Contents/Info.plist
 	codesign --force --sign - --options runtime $(APP)
