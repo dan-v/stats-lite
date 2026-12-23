@@ -57,6 +57,26 @@ static void rounding(void) {
     CHECK(at(100, 10) >> 24 < 60 && at(120, 20) == 0xffffffff);
 }
 
+static void rings(void) {
+    blank();
+    gfx_ring(&g_canvas, 10, 5, 20, 10, 4, 1, 0xffffffff);
+    CHECK(at(40, 10) == 0xffffffff && at(40, 11) == 0xffffffff && at(40, 12) == 0);  // two pixels, and nothing inside
+    CHECK(at(20, 20) == 0xffffffff && at(21, 20) == 0xffffffff && at(22, 20) == 0);
+    CHECK(at(20, 10) >> 24 < 60 && at(20, 10) == at(59, 29) && at(22, 11) == at(57, 11));
+    for (float x = -20; x < 120; x += 7.3f)
+        for (float y = -20; y < 50; y += 6.1f) gfx_ring(&g_canvas, x, y, 33.3f, 17.7f, 6, 2, 0x4000ff00);
+    margin_is_untouched();
+    uint64_t print[3] = {0};
+    for (int i = 0; i < 3; i++) {  // takes part in fingerprints, as does clearing
+        canvas_t blind = g_canvas;
+        blind.print = &print[i];
+        gfx_ring(&blind, 10, 5, 20, 10, 4, 1 + (float)(i % 2), 0xffffffff);
+        if (i < 2) gfx_clear(&blind, 10, 5, 20, 10);
+    }
+    CHECK(print[0] != print[1] && print[0] != print[2]);
+    CHECK(at(0, 0) == at(0, 1));
+}
+
 static void levels(void) {
     const float v[] = {0, 0.5f, 1, 2, -1, NAN};
     level_t out[6];
@@ -120,6 +140,7 @@ int main(void) {
     RUN(fills_and_blends);
     RUN(shapes_stay_inside);
     RUN(rounding);
+    RUN(rings);
     RUN(levels);
     RUN(graphs);
     RUN(text_is_measured_and_cut);

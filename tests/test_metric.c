@@ -19,13 +19,15 @@ static void numbers_fit_a_tile(void) {
     CHECK_STR(value(M_POWER, &s), "18W");
     CHECK_STR(value(M_TEMPERATURE, &s), "62\x01");
     s.cpu = 1;
-    CHECK_STR(value(M_CPU, &s), "100");
+    CHECK_STR(value(M_CPU, &s), "100%");
     for (float w = 0; w < 400; w += 0.3f) {
         s.watts = w;
         CHECK(strlen(value(M_POWER, &s)) <= 4);
     }
     s.watts = 99.6f;
-    CHECK_STR(value(M_POWER, &s), "100");
+    CHECK_STR(value(M_POWER, &s), "100W");
+    s.watts = 0;
+    CHECK_STR(value(M_POWER, &s), "--");
     s.cpu_temp = 0;
     CHECK_STR(value(M_TEMPERATURE, &s), "--");
 }
@@ -54,6 +56,9 @@ static void sentences(void) {
     SAYS(M_BATTERY, "Charging");
     s.online = 0;
     SAYS(M_NETWORK, "Not connected");
+    SAYS(M_POWER, "Used by the whole Mac");
+    s.watts = 0;
+    SAYS(M_POWER, "Not available");
 }
 
 static void what_deserves_attention(void) {

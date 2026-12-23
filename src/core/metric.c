@@ -33,7 +33,6 @@ float metric_fraction(metric_t m, const snapshot_t *s) {
 }
 
 void metric_value(metric_t m, const snapshot_t *s, const config_t *c, char *out) {
-    char *unit;
     switch (m) {
     case M_NETWORK: fmt_rate_short(out, s->net_in); return;
     case M_TEMPERATURE:
@@ -41,13 +40,13 @@ void metric_value(metric_t m, const snapshot_t *s, const config_t *c, char *out)
         else strcpy(out, "--");
         return;
     case M_POWER:
-        fmt_percent(out, s->watts / 100);  // whole watts
-        if (s->watts >= 99.5f) fmt_watts(out, roundf(s->watts));
-        if ((unit = strpbrk(out, "% "))) strcpy(unit, s->watts < 99.5f ? "W" : "");
+        if (s->watts > 0) {
+            fmt_watts(out, roundf(s->watts));
+            strcpy(out + strspn(out, "0123456789"), "W");  // whole watts
+        } else strcpy(out, "--");
         return;
     default: fmt_percent(out, metric_fraction(m, s));
     }
-    if (!strcmp(out, "100%")) out[3] = 0;  // no room, and no doubt
 }
 
 void metric_sentence(metric_t m, const snapshot_t *s, char *out, size_t cap) {
@@ -80,7 +79,7 @@ void metric_sentence(metric_t m, const snapshot_t *s, char *out, size_t cap) {
         else strlcpy(out, s->charging ? "Charging" : s->plugged_in ? "Plugged in" : "On battery", cap);
         break;
     case M_TEMPERATURE: strlcpy(out, "Average of the CPU cores", cap); break;
-    default: strlcpy(out, "Used by the whole Mac", cap);
+    default: strlcpy(out, s->watts > 0 ? "Used by the whole Mac" : "Not available", cap);
     }
 }
 

@@ -121,6 +121,8 @@ static void describe(const tile_t *t, float scale, const config_t *c, const snap
     strlcpy(h->label, metric_label(t->metric), sizeof h->label);
     if (attention) strlcat(h->label, "!", sizeof h->label);
     metric_value(t->metric, s, c, h->value);
+    size_t unit = strcspn(h->value, "%W");
+    if (unit >= 3) h->value[unit] = 0;  // "100%": no room, and no doubt
     if (t->metric == M_NETWORK) fmt_rate_short(h->second, s->net_out);
 
     color_t color = attention ? k->attention[attention] : c->monochrome ? k->ink : k->metric[t->metric];

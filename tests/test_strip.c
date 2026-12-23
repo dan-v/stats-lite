@@ -2,6 +2,9 @@
 #include "history.h"
 #include "strip.h"
 #include "test.h"
+#include "theme.h"
+
+#include <stdlib.h>
 
 static const char kAll[] = "cpu:both,gpu:graph,memory:number,network:both,disk:both,power:graph,temperature:number,battery:both";
 static config_t g_config;
@@ -93,6 +96,25 @@ static void updates_add_up_to_the_whole_picture(void) {
     sheet_free(&b);
 }
 
+// A tile is as wide as "39%": at three digits the unit goes.
+static void full_is_shown_without_a_unit(void) {
+    snapshot_t normal = g_mac;
+    sheet_t s = {0};
+    strip_layout_t l = layout("cpu:number");
+    strip_reset(&s, &l, 2);
+    g_mac.cpu = 1;
+    draw(&s, &l, DEMO_NOW);
+    canvas_t c = {calloc((size_t)(s.w * s.h), 4), s.w, s.w, s.h, 2};
+    gfx_text(&c, F_TILE_LABEL, l.tile[0].x + l.tile[0].w / 2, 8, ALIGN_CENTER, l.tile[0].w, "CPU", theme(1)->ink2);
+    gfx_number(&c, F_TILE_NUMBER, l.tile[0].x + l.tile[0].w / 2, 19, ALIGN_CENTER, "100", theme(1)->ink);
+    uint64_t want = 1;
+    for (int i = 0; i < s.w * s.h; i++) want = want * 31 + c.px[i];
+    CHECK(picture(&s) == want);
+    free(c.px);
+    sheet_free(&s);
+    g_mac = normal;
+}
+
 static void an_icon_when_there_are_no_tiles(void) {
     sheet_t s = {0};
     strip_layout_t l = layout("none");
@@ -115,6 +137,7 @@ int main(void) {
     RUN(missing_hardware_has_no_tile);
     RUN(only_changes_are_drawn);
     RUN(updates_add_up_to_the_whole_picture);
+    RUN(full_is_shown_without_a_unit);
     RUN(an_icon_when_there_are_no_tiles);
     return report();
 }

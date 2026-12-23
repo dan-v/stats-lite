@@ -413,6 +413,7 @@ void gfx_set(const canvas_t *c, float x, float y, float w, float h, color_t colo
 }
 
 void gfx_clear(const canvas_t *c, float x, float y, float w, float h) {
+    if (c->print) { note(c, 10, AT(x, y, w, h), 0, 0); return; }
     box_t b = clip(c, x, y, w, h);
     for (int r = b.y0; r < b.y1 && b.x1 > b.x0; r++) memset(c->px + r * c->stride + b.x0, 0, (size_t)(b.x1 - b.x0) * 4);
 }
@@ -479,6 +480,26 @@ static void rounded(const canvas_t *c, float x, float y, float w, float h, float
 void gfx_round(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color) { rounded(c, x, y, w, h, radius, color, 0); }
 
 void gfx_card(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color) { rounded(c, x, y, w, h, radius, color, 1); }
+
+void gfx_ring(const canvas_t *c, float x, float y, float w, float h, float radius, float width, color_t color) {
+    if (c->print) { note(c, 9, AT(x, y, w, h), (uint64_t)(radius * 1024) << 32 | (uint64_t)(width * 1024), color); return; }
+    int x0 = px(x, c->scale), y0 = px(y, c->scale), n = px(x + w, c->scale) - x0, rows = px(y + h, c->scale) - y0, t = MAX(1, px(width, c->scale));
+    if (x0 < 0 || y0 < 0 || n <= 2 * t || rows <= 2 * t || x0 + n > c->w || y0 + rows > c->h || n > MAX_ROUND_W) return;
+    float r = fminf(radius * c->scale, (float)MIN(n, rows) / 2);
+    const corner_t outer = *corner(r), inner = *corner(r - (float)t);  // copies: the second may push out the first
+    block_t ink = solid(color);
+    uint8_t cov[MAX_ROUND_W + 16];
+    for (int j = 0; j < rows; j++) {
+        int edge = MIN(j, rows - 1 - j), in = edge - t;
+        memset(cov, in < 0 ? 255 : 0, (size_t)n);
+        for (int i = 0; i < MAX(outer.n, t + inner.n) && i < n - i; i++) {  // what the outer shape covers and the inner one does not
+            int all = edge < outer.n && i < outer.n ? outer.cov[edge][i] : 255;
+            int hole = in < 0 || i < t ? 0 : in < inner.n && i - t < inner.n ? inner.cov[in][i - t] : 255;
+            cov[i] = cov[n - 1 - i] = (uint8_t)MAX(all - hole, 0);
+        }
+        cover(c->px + (y0 + j) * c->stride + x0, cov, n, ink, 0, c->w - x0);
+    }
+}
 
 void gfx_round_corners(const canvas_t *c, float x, float y, float w, float h, float radius) {
     if (c->print) { note(c, 7, AT(x, y, w, h), (uint64_t)(radius * 1024), 0); return; }

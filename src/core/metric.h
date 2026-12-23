@@ -9,7 +9,7 @@ const char *metric_key(metric_t m);    // "memory", in the preferences
 const char *metric_name(metric_t m);   // "Memory"
 const char *metric_label(metric_t m);  // "RAM"
 
-// The metric's number as text of at most five characters: "39%", "104\x01", "1.2M".
+// The metric's number as text of at most five characters: "39%", "104\x01", "1.2M", "--" if unknown.
 void metric_value(metric_t m, const snapshot_t *s, const config_t *c, char *out);
 
 // The same in words: "5.5 of 14 cores busy", "22.6 GB of 36.0 GB used".

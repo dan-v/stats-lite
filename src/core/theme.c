@@ -3,7 +3,7 @@
 // The hues keep their distance for color-blind eyes and have at least 3:1 contrast against
 // both backgrounds; dark and light have their own steps of the same hue.
 static const theme_t kDark = {
-    .ink = 0xf2ffffff, .ink2 = 0xa6ffffff, .ink3 = 0x66ffffff,
+    .ink = 0xf2ffffff, .ink2 = 0xa6ffffff, .ink3 = 0x7effffff,
     .line = 0x1fffffff, .card = 0x12ffffff, .hover = 0x1affffff, .active = 0x26ffffff, .track = 0x2effffff,
     .metric = {[M_CPU] = 0xff338ced, [M_GPU] = 0xffe76624, [M_MEMORY] = 0xff00a888, [M_NETWORK] = 0xffd28e05, [M_DISK] = 0xffe24d8b,
                [M_POWER] = 0xff0aac23, [M_TEMPERATURE] = 0xff9887ef, [M_BATTERY] = 0xff0aac23},
@@ -11,9 +11,9 @@ static const theme_t kDark = {
     .area = 0x66,
 };
 static const theme_t kLight = {
-    .ink = 0xe0000000, .ink2 = 0x99000000, .ink3 = 0x66000000,
+    .ink = 0xe0000000, .ink2 = 0x99000000, .ink3 = 0x8c000000,
     .line = 0x1a000000, .card = 0x0a000000, .hover = 0x12000000, .active = 0x1c000000, .track = 0x24000000,
-    .metric = {[M_CPU] = 0xff257de0, [M_GPU] = 0xfff47230, [M_MEMORY] = 0xff00b894, [M_NETWORK] = 0xfff2a600, [M_DISK] = 0xffee7fac,
+    .metric = {[M_CPU] = 0xff257de0, [M_GPU] = 0xffd5642a, [M_MEMORY] = 0xff009779, [M_NETWORK] = 0xffb27a00, [M_DISK] = 0xffe14f8a,
                [M_POWER] = 0xff008a17, [M_TEMPERATURE] = 0xff6a4ce2, [M_BATTERY] = 0xff008a17},
     .attention = {0, 0xfffbb315, 0xffdc3c3d},
     .area = 0x73,
@@ -31,5 +31,8 @@ const theme_t *theme(int look) {
     s->ink2 = with_alpha(s->ink, 0.85f);
     s->ink3 = with_alpha(s->ink, 0.7f);
     s->line = s->track = with_alpha(s->ink, 0.4f);
+    s->card = with_alpha(s->ink, 0.12f);
+    s->hover = with_alpha(s->ink, 0.2f);
+    s->active = with_alpha(s->ink, 0.28f);
     return s;
 }

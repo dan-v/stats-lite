@@ -76,6 +76,8 @@ void gfx_clear(const canvas_t *c, float x, float y, float w, float h);
 void gfx_fill(const canvas_t *c, float x, float y, float w, float h, color_t color);
 void gfx_round(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color);
 void gfx_card(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color);  // on blank ground
+// Only the outermost `width` points of the same shape.
+void gfx_ring(const canvas_t *c, float x, float y, float w, float h, float radius, float width, color_t color);
 // Cuts what is already drawn to a rounded rectangle (its four corners are erased).
 void gfx_round_corners(const canvas_t *c, float x, float y, float w, float h, float radius);
 
