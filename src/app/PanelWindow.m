@@ -431,11 +431,14 @@ static NSView *background(NSView *content) {
     NSMenu *menu = [NSMenu new];
     menu.autoenablesItems = NO;
     [menu addItemWithTitle:[NSString stringWithFormat:@"%@, process %d", name, pid] action:nil keyEquivalent:@""].enabled = NO;
-    if (may_quit(&app, running, path)) {
-        [menu addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""];
-        [menu addItemWithTitle:[@"Force Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""].tag = 1;
-    }
     if (path) [menu addItemWithTitle:@"Show in Finder" action:@selector(showInFinder:) keyEquivalent:@""];
+    if (may_quit(&app, running, path)) {
+        [menu addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""].keyEquivalentModifierMask = 0;
+        NSMenuItem *force = [menu addItemWithTitle:[@"Force Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""];
+        force.tag = 1;
+        force.keyEquivalentModifierMask = NSEventModifierFlagOption;  // in place of Quit while Option is down, as in the Dock
+        force.alternate = YES;
+    }
     for (NSMenuItem *item in menu.itemArray) {
         item.target = self;
         item.representedObject = path ? @[@(app.pid), [NSData dataWithBytes:app.name length:sizeof app.name], path, running ?: (id)NSNull.null] : nil;

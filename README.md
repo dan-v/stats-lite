@@ -44,7 +44,7 @@ open "/Applications/Stats Lite.app"
 
 - **Menu bar.** Every metric is a tile: a number, a graph of the last few minutes, or both. Point at a tile for a sentence about it.
 - **Click a tile** for the panel, open on that metric: the number, its graph over 5 minutes, an hour, a day or a week, the facts behind it, and the apps that use the most. Point at the graph to read a moment. On the CPU page, over an hour or more, it also names the app that kept the CPU busy then.
-- **Click an app** in the panel to quit it or to show it in Finder.
+- **Click an app** in the panel to quit it or to show it in Finder. Hold Option to force it to quit.
 - **Right-click** the tiles for the settings: which tiles and in what order, an update every 1, 2 or 5 seconds (5 in Low Power Mode), color or plain graphs, °C or °F, notifications, open at login.
 - **Keyboard**, in the panel: the left and right arrows turn pages, up and down go through the apps, Tab moves on, Return presses, Esc closes, Cmd-comma opens the settings. Tiles, panel and settings have descriptions for VoiceOver.
 

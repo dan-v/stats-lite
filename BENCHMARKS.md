@@ -43,7 +43,7 @@ One reading or drawing, median of 21 (`bench ops`), in thousands of instructions
 | Reading | | Drawing | |
 |---|--:|---|--:|
 | CPU | 8 | menu bar, 3 tiles | 40 |
-| all cores | 41 | panel, by page | 1,120 to 1,280 |
+| all cores | 41 | panel, by page | 1,120 to 1,290 |
 | GPU | 181 | | |
 | memory | 16 | | |
 | network | 7 | | |

@@ -137,9 +137,9 @@ static int is_ascii(const char *s) {
     return !*s;
 }
 
-static void hairline(draw_t *d, float x, float y, float w, float h) {  // 0 wide or high: one pixel, wherever it falls
+static void hairline(draw_t *d, float x, float y, float w, float h, color_t color) {  // 0 wide or high: one pixel, wherever it falls
     float k = d->c->scale;
-    gfx_fill(d->c, roundf(x * k) / k, roundf(y * k) / k, w > 0 ? w : 1 / k, h > 0 ? h : 1 / k, d->t->line);
+    gfx_fill(d->c, roundf(x * k) / k, roundf(y * k) / k, w > 0 ? w : 1 / k, h > 0 ? h : 1 / k, color);
 }
 
 static void mark_focused(draw_t *d, region_kind_t kind, int index, float x, float y, float w, float h, float radius) {
@@ -297,7 +297,8 @@ double panel_mark(range_t range, double unix_now, int i) {
 
 static void draw_axis(draw_t *d) {
     char label[32];
-    for (int i = 0; i < 3; i++) hairline(d, PLOT_X, PLOT_TOP + d->chart_h / 2 * (float)i, PLOT_W, 0);
+    const color_t grid = theme(d->v->look & ~LOOK_CONTRAST)->line;  // more contrast is for the graph, not for what is behind it
+    for (int i = 0; i < 3; i++) hairline(d, PLOT_X, PLOT_TOP + d->chart_h / 2 * (float)i, PLOT_W, 0, grid);
     double span = kRange[d->v->range].minutes * 60.0, end = chart_end(d);
     static double mark[MAX_MARKS];  // drawing comes right after the fingerprint
     static int marks;
@@ -310,7 +311,7 @@ static void draw_axis(draw_t *d) {
         if (d->v->range == RANGE_LIVE) snprintf(label, sizeof label, "%d min", i);
         else if (d->v->range == RANGE_WEEK) { struct tm day; localtime_r(&t, &day); strftime(label, sizeof label, "%a", &day); }
         else clock_text(d, mark[i], label);
-        hairline(d, x, PLOT_TOP, 0, d->chart_h);
+        hairline(d, x, PLOT_TOP, 0, d->chart_h, grid);
         text(d, F_CAPTION, x, PLOT_TOP + d->chart_h + 12, ALIGN_CENTER, 0, label, d->t->ink3);
     }
 }
@@ -332,15 +333,17 @@ static void draw_chart(draw_t *d, int unused) {
         for (int i = 0; i < k->series; i++) gfx_levels(level[i], k->avg[i], k->n, top);
         if (!live) gfx_levels(level[2], k->peak[0], k->n, top);
     }
+    region(d, R_CHART, 0, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h);
+    if (peak < 0) {  // nothing to measure with lines and a scale
+        text(d, F_BODY, PAD + CONTENT / 2, PLOT_TOP + d->chart_h / 2 + 4, ALIGN_CENTER, 0, isnan(k->now[0]) ? "No data" : "No history yet", d->t->ink3);
+        return;
+    }
     draw_axis(d);
-    if (peak < 0) text(d, F_BODY, PLOT_X + PLOT_W / 2, PLOT_TOP + d->chart_h / 2 + 4, ALIGN_CENTER, 0, "No history yet", d->t->ink3);
     // Behind it, faintly, the peaks of what is averaged.
     if (!live) gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[2], 0, 0, with_alpha(color, 0.22f));
     gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[0], 1.5f, color, with_alpha(color, (float)d->t->area / 255 * 0.8f));
     if (k->series > 1) gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[1], 1.5f, d->t->ink2, 0);
     draw_scale(d, top);
-    region(d, R_CHART, 0, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h);
-    if (peak < 0) return;
     // The number above stands on this point.
     float x = PLOT_X + ((float)k->at + 0.5f) / d->c->scale, base = PLOT_TOP + d->chart_h;
     for (int i = 0; i < k->series; i++) {
@@ -367,15 +370,11 @@ static void cursor_sentence(const draw_t *d, const chart_t *k, char *out, size_t
         else snprintf(out, cap, "%d min %d s ago", ago / 60, ago % 60);
         return;
     }
-    char when[32], peak[FMT_CAP], top[APP_NAME];
+    char when[32], top[APP_NAME];
     double t = column_time(d, k, k->cursor), half = kRange[d->v->range].minutes * 30.0 / k->n;
-    float cores, high = k->peak[0][k->cursor];
+    float cores;
     clock_text(d, t, when);
     strlcpy(out, when, cap);
-    if (k->series == 1 && !isnan(high)) {
-        hero_text((metric_t)d->v->page, high, peak);
-        snprintf(out, cap, "%s, peak %s", when, peak);
-    }
     if (d->v->page == M_CPU && history_top(t - half, t + half, top, sizeof top, &cores)) {
         strlcat(out, ", ", cap);
         strlcat(out, top, cap);
@@ -417,25 +416,27 @@ static float into_panel(float a, float a_width, float b, float b_width) {
 }
 
 // The number stands on the point of the chart it is about: now, or what is under the mouse.
-// Beside it, on the side with more room, a note: "now", or what the second series has there.
+// Beside it, on the side with more room, a note: "now", the peak of that moment, or what the
+// second series has there.
 static void draw_hero(draw_t *d, int unused) {
     static const char *const kWord[M_COUNT][2] = {[M_NETWORK] = {"in", "out"}, [M_DISK] = {"read", "write"}};
     const chart_t *k = d->chart;
     metric_t m = (metric_t)d->v->page;
     int none = isnan(k->value[0]), two = k->series > 1 && !none, left = k->at >= k->n / 2;  // left: of the stem is where the number is
     float scale = d->c->scale, x = PLOT_X + ((float)k->at + 0.5f) / scale;
-    char value[FMT_CAP], other[FMT_CAP] = "--", said[96];
+    char value[FMT_CAP], other[FMT_CAP] = "--", peak[8 + FMT_CAP] = "", said[96];
     const char *word = two ? kWord[m][0] : none || k->cursor >= 0 ? "" : "now";
+    if (!two && !none && k->cursor >= 0 && d->v->range != RANGE_LIVE) strlcpy(peak, "peak ", sizeof peak), hero_text(m, k->peak[0][k->cursor], peak + 5);
     if (none) strlcpy(value, k->cursor < 0 ? "--" : "No data", sizeof value);
     else hero_text(m, k->value[0], value);
     if (two && !isnan(k->value[1])) hero_text(m, k->value[1], other);
     sentence(d, k, said, sizeof said);
     draw_title(d, said);
 
-    // The number and its word keep together. The second value goes beyond them, or across the
-    // stem if there is more room.
+    // The number and its word keep together. The second value or the peak goes beyond them,
+    // or across the stem if there is more room.
     float w = gfx_number_width(F_HERO, scale, value), own = w + (word[0] ? 7 + gfx_text_width(F_BODY, scale, word) : 0);
-    float name = two ? 11 + gfx_text_width(F_BODY, scale, kWord[m][1]) + 4 : 0, second = two ? name + gfx_number_width(F_BODY, scale, other) : 0;
+    float name = two ? 11 + gfx_text_width(F_BODY, scale, kWord[m][1]) + 4 : 0, second = two ? name + gfx_number_width(F_BODY, scale, other) : peak[0] ? gfx_number_width(F_BODY, scale, peak) : 0;
     float beyond = left ? x - own - 10 - second : x + own + 10, across = left ? x + 7 : x - 7 - second;
     float shift = into_panel(left ? x - own : x, own, beyond, second), shift_across = into_panel(left ? x - own : x, own, across, second);
     if (fabsf(shift_across) < fabsf(shift)) shift = shift_across, beyond = across;
@@ -448,7 +449,10 @@ static void draw_hero(draw_t *d, int unused) {
         text(d, F_BODY, x + 11, HERO_BASELINE, ALIGN_LEFT, 0, kWord[m][1], d->t->ink2);
         number(d, F_BODY, x + name, HERO_BASELINE, ALIGN_LEFT, other, d->t->ink2);
         snprintf(g_chart, sizeof g_chart, "%s %s, %s %s, %s", value, word, other, kWord[m][1], said);
-    } else snprintf(g_chart, sizeof g_chart, word[0] ? "%s, %s, %s" : "%s, %.0s%s", value, word, said);
+    } else {
+        if (peak[0]) number(d, F_BODY, beyond + shift, HERO_BASELINE, ALIGN_LEFT, peak, d->t->ink2), word = peak;
+        snprintf(g_chart, sizeof g_chart, word[0] ? "%s, %s, %s" : "%s, %.0s%s", value, word, said);
+    }
 }
 
 // ---- Facts ---------------------------------------------------------------------------
@@ -506,7 +510,6 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
     case M_NETWORK:
         fmt_bytes(FACT("Received today", 0), history_total(H_NET_IN, today, now));
         fmt_bytes(FACT("Sent today", 0), history_total(H_NET_OUT, today, now));
-        strlcpy(FACT("Connection", 0), s->online ? connection(s) : "None", FACT_CAP);
         strlcpy(FACT("Address", 0), s->address[0] ? s->address : "--", FACT_CAP);
         break;
     case M_DISK:
@@ -555,7 +558,7 @@ static void draw_facts(draw_t *d, int unused) {
     for (int i = 0; i < n; i++) {
         float w = (CONTENT - 16) / 2;
         float x = PAD + (float)(i % 2) * (w + 16), y = d->facts_top + 13 + FACT_H * (float)(i / 2), indent = 0;
-        if (i == n - 1 && i % 2 == 0 && gfx_number_width(F_BODY, d->c->scale, f[i].value) > w / 2) w = CONTENT;  // the row is its own
+        if (i == n - 1 && i % 2 == 0 && gfx_text_width(F_BODY, d->c->scale, f[i].label) + 8 + gfx_number_width(F_BODY, d->c->scale, f[i].value) > w) w = CONTENT;  // the row is its own
         if (f[i].key) gfx_round(d->c, x, y - 7, 7, 7, 2, f[i].key), indent = 11;
         float room = w - indent - text(d, F_BODY, x + indent, y, ALIGN_LEFT, 0, f[i].label, d->t->ink2) - 8;
         if (is_ascii(f[i].value) && gfx_number_width(F_BODY, d->c->scale, f[i].value) <= room) number(d, F_BODY, x + w, y, ALIGN_RIGHT, f[i].value, d->t->ink);
@@ -567,26 +570,50 @@ static void draw_facts(draw_t *d, int unused) {
 // ---- Between the facts and the apps ----------------------------------------------------
 #define CORES_H 26.0f
 
+// Under every group of cores: how many of which kind, and how busy. A group can be narrower
+// than that, so where two would touch, all go without the count, or without the name too.
+static void core_label(const snapshot_t *s, int cluster, int n, int brief, const char *use, char out[48]) {
+    if (brief == 0) snprintf(out, 48, "%d %s, %s", n, s->cluster_name[cluster], use);
+    else snprintf(out, 48, "%s%s%s", brief == 1 ? s->cluster_name[cluster] : "", brief == 1 ? " " : "", use);
+}
+
+static float label_left(const draw_t *d, float x, const char *label) {
+    return fminf(x, PAD + CONTENT - gfx_number_width(F_CAPTION, d->c->scale, label));
+}
+
 static void draw_cores(draw_t *d) {
     const snapshot_t *s = &d->s->snapshot;
     float gap = 2, group_gap = 12, x = PAD, y = d->extra_top;
     float w = (CONTENT - group_gap * (float)(s->clusters - 1) - gap * (float)(s->cores - s->clusters)) / (float)MAX(s->cores, 1);
+    int brief = 0, count[MAX_CLUSTERS] = {0};
+    for (int i = 0; i < s->cores; i++) count[s->cluster[i]]++;
+    for (int k = 0, fits; brief < 2; brief++, k = 0) {
+        char label[48];
+        float at = PAD, end = 0;
+        for (fits = 1; k < s->clusters; k++) {
+            core_label(s, k, count[k], brief, "100%", label);  // whatever they are doing, or the words would come and go
+            float left = label_left(d, at, label);
+            fits &= left >= end;
+            end = left + gfx_number_width(F_CAPTION, d->c->scale, label) + 8;
+            at += (w + gap) * (float)count[k] - gap + group_gap;
+        }
+        if (fits) break;
+    }
     for (int k = 0; k < s->clusters; k++) {
         float left = x, sum = 0;
-        int n = 0;
+        int n = count[k];
         for (int i = 0; i < s->cores; i++) {
             if (s->cluster[i] != k) continue;
             float fill = roundf(CORES_H * s->core[i] * 2) / 2;
             gfx_card(d->c, x, y, w, CORES_H, 2, d->t->card);
             if (fill > 0) gfx_round(d->c, x, y + CORES_H - fill, w, fill, fminf(2, fill / 2), d->t->metric[M_CPU]);
             sum += s->core[i];
-            n++;
             x += w + gap;
         }
         char label[48], use[FMT_CAP], spoken[64];
         fmt_percent(use, n ? sum / (float)n : 0);
-        snprintf(label, sizeof label, "%d %s, %s", n, s->cluster_name[k], use);
-        left = fminf(left, PAD + CONTENT - gfx_number_width(F_CAPTION, d->c->scale, label));
+        core_label(s, k, n, brief, use, label);
+        left = label_left(d, left, label);
         number(d, F_CAPTION, left, y + CORES_H + 12, ALIGN_LEFT, label, d->t->ink2);
         snprintf(spoken, sizeof spoken, "%d %s cores", n, s->cluster_name[k]);
         say(d, left, y, fmaxf(x - gap - left, 12), CORES_H + 14, spoken, use);
@@ -601,10 +628,12 @@ static void draw_parts(draw_t *d, const part_t *p, int n, double total) {
     char spoken[MAX_SPOKEN] = "", share[FMT_CAP];
     if (total <= 0) return;
     for (int i = 0; i < n; i++) {
-        float w = roundf((float)(p[i].size / total) * CONTENT * 2) / 2;
-        w = fminf(w, PAD + CONTENT - x);
-        if (w >= 1.5f) gfx_fill(d->c, x, y, w - 1, h, p[i].color);  // a gap between neighbors
-        x += w;
+        float w = roundf((float)(p[i].size / total) * CONTENT * 2) / 2, left = PAD + CONTENT - x;
+        if (i == n - 1 || w > left - 1.5f) w = left;  // up to the edge
+        if (w >= 1.5f) {  // less is left to the next one
+            gfx_fill(d->c, x, y, w < left ? w - 1 : w, h, p[i].color);  // a gap between neighbors
+            x += w;
+        }
         fmt_percent(share, (float)(p[i].size / total));
         size_t end = strlen(spoken);
         snprintf(spoken + end, sizeof spoken - end, "%s%s %s", i ? ", " : "", p[i].name, share);
@@ -716,7 +745,7 @@ static void draw_row(draw_t *d, int i) {
 // ---- The whole panel -------------------------------------------------------------------
 static void draw_footer(draw_t *d, int unused) {
     static const struct { region_kind_t kind; const char *name; } button[] = {{R_ACTIVITY_MONITOR, "Activity Monitor"}, {R_SETTINGS, "Settings"}};
-    hairline(d, PAD, d->footer_top, CONTENT, 0);
+    hairline(d, PAD, d->footer_top, CONTENT, 0, d->t->line);
     for (int i = 0; i < 2; i++) {
         float w = gfx_text_width(F_BODY, d->c->scale, button[i].name) + 14, x = i ? PAD + CONTENT - w + 7 : PAD - 7, y = d->footer_top + 4;
         if (region(d, button[i].kind, 0, x, y, w, 20)) gfx_round(d->c, x, y, w, 20, 5, d->t->hover);

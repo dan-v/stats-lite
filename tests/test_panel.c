@@ -169,7 +169,6 @@ static void what_is_read_out(void) {
     strlcpy(g_state.snapshot.network, "Caf\u00e9 with a rather long name", sizeof g_state.snapshot.network);
     n = draw((view_t){.page = M_NETWORK});
     CHECK_STR(chart_says(n, M_NETWORK), "1.2 MB/s in, 84 KB/s out, Caf\u00e9 with a rather long name");
-    CHECK_STR(said(n, "Connection"), "Caf\u00e9 with a rather long name");
     CHECK_STR(said(draw((view_t){.page = M_POWER}), "AirPods Pro"), "45%");
     g_state.snapshot.watts = 0;
     CHECK_STR(chart_says(draw((view_t){.page = M_POWER}), M_POWER), "--, Not available");
@@ -232,11 +231,12 @@ static void hairlines_do_not_vanish(void) {
     history_open(NULL);
     g_state.apps = 0;
     double then = g_state.unix_now;
+    history_add(H_GPU, g_state.now, then, 1, 0);  // without any there is no grid
     for (int k = 0; k < 60; k++) {
         g_state.unix_now = then + k * 60;
         draw((view_t){.page = M_GPU, .range = RANGE_HOUR});
         int lines = 0, marks = 0;
-        for (int x = 48; x < 312; x++) lines += g_canvas.px[200 * g_canvas.stride + x] != 0;
+        for (int x = 48; x < 308; x++) lines += g_canvas.px[200 * g_canvas.stride + x] != 0;
         for (int i = 0; i < 5; i++) {
             float x = 48 + 264 * (float)(1 - ((floor(g_state.unix_now / 60) + 1) * 60 - panel_mark(RANGE_HOUR, g_state.unix_now, i)) / 3600);
             marks += x >= 64 && x <= 296;

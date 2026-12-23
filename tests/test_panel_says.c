@@ -626,7 +626,6 @@ static void every_fact_has_its_value(void) {
     CHECK_STR(fact("Swap"), "1.5 GB");
     CHECK_STR(fact("Pressure"), "Normal");
     show(M_NETWORK);
-    CHECK_STR(fact("Connection"), "Wi-Fi");
     CHECK_STR(fact("Address"), "192.168.1.20");
     show(M_DISK);
     CHECK_STR(fact("Used"), "700 GB");
@@ -689,10 +688,10 @@ static void facts_follow_the_state(void) {
     CHECK_STR(fact("Fan"), "2000 rpm");
     s->network[0] = 0;
     show(M_NETWORK);
-    CHECK_STR(fact("Connection"), "en0");
+    CHECK(head_has("en0"));
     s->online = 0, s->address[0] = 0;
     show(M_NETWORK);
-    CHECK_STR(fact("Connection"), "None");
+    CHECK(head_has("Not connected"));
     CHECK_STR(fact("Address"), "--");
 }
 
