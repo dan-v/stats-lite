@@ -150,14 +150,17 @@ static void axis_value(metric_t m, const config_t *c, float v, char *out) {
     }
 }
 
-static void draw_axis(draw_t *d, float top) {
-    char label[32];
+static void draw_scale(draw_t *d, float top) {  // on top of the graph, which may well reach that high
+    char label[FMT_CAP];
     for (int i = 0; i < 2; i++) {
-        float y = CHART_TOP + d->chart_h / 2 * (float)i;
         axis_value((metric_t)d->v->page, &d->s->config, top * (i ? 0.5f : 1), label);
-        gfx_fill(d->c, PAD, y, CONTENT, 0.5f, d->t->line);
-        text(d, F_CAPTION, PAD + CONTENT - 3, y + 11, ALIGN_RIGHT, 0, label, d->t->ink3);
+        text(d, F_CAPTION, PAD + CONTENT - 3, CHART_TOP + d->chart_h / 2 * (float)i + 11, ALIGN_RIGHT, 0, label, d->t->ink2);
     }
+}
+
+static void draw_axis(draw_t *d) {
+    char label[32];
+    for (int i = 0; i < 2; i++) gfx_fill(d->c, PAD, CHART_TOP + d->chart_h / 2 * (float)i, CONTENT, 0.5f, d->t->line);
     gfx_fill(d->c, PAD, CHART_TOP + d->chart_h, CONTENT, 0.5f, d->t->line);
 
     // Marks at round times, as many as there is room for.
@@ -187,7 +190,7 @@ static void draw_chart(draw_t *d, chart_t *k) {
     for (int i = 0; i < k->series; i++)
         for (int j = 0; j < k->n; j++) peak = fmaxf(peak, d->v->range == RANGE_LIVE ? k->avg[i][j] : k->peak[i][j]);
     float top = metric_scale(m, peak);
-    draw_axis(d, top);
+    draw_axis(d);
     if (peak < 0) text(d, F_BODY, PAD + CONTENT / 2, CHART_TOP + d->chart_h / 2 + 4, ALIGN_CENTER, 0, "No history yet", d->t->ink3);
     level_t level[MAX_CHART_COLUMNS];
     if (d->v->range != RANGE_LIVE) {  // the peaks of what is averaged, faintly behind
@@ -200,6 +203,7 @@ static void draw_chart(draw_t *d, chart_t *k) {
         gfx_levels(level, k->avg[1], k->n, top);
         gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level, 1.5f, d->t->ink2, 0);
     }
+    draw_scale(d, top);
     region(d, R_CHART, 0, PAD, CHART_TOP, CONTENT, d->chart_h);
     if (k->cursor < 0) return;
     float x = PAD + (float)k->cursor / d->c->scale;
@@ -362,8 +366,9 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
             if (s->battery_health > 0) fmt_percent(FACT("Health", 0), s->battery_health);
             if (s->battery_cycles > 0) snprintf(FACT("Cycles", 0), 40, "%d", s->battery_cycles);
         }
-        if (s->fans == 1) snprintf(FACT("Fan", 0), 40, "%.0f rpm", (double)s->fan_rpm[0]);
-        if (s->fans > 1) snprintf(FACT("Fans", 0), 40, "%.0f, %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_rpm[1]);
+        if (s->fans && s->fan_rpm[0] + s->fan_rpm[1] < 1) strlcpy(FACT(s->fans > 1 ? "Fans" : "Fan", 0), "Off", 40);
+        else if (s->fans == 1) snprintf(FACT("Fan", 0), 40, "%.0f rpm", (double)s->fan_rpm[0]);
+        else if (s->fans > 1) snprintf(FACT("Fans", 0), 40, "%.0f, %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_rpm[1]);
         if (n < FACTS) temperature(FACT("CPU", 0), &d->s->config, s->cpu_temp);
         break;
     }

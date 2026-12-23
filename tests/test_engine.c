@@ -1,0 +1,215 @@
+// The engine on a clock and a machine made up here: the functions below stand in for
+// sampler.c and apps.c.
+#include "engine.h"
+#include "history.h"
+#include "test.h"
+
+static snapshot_t g_mac;          // what the next readings find
+static int g_reads[SRC_COUNT];
+static unsigned g_news;
+static const char *g_busiest = "";
+static int g_app_calls, g_closed;
+
+void sampler_init(snapshot_t *s) { *s = g_mac; }
+unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
+    (void)now;
+    for (int i = 0; i < SRC_COUNT; i++) g_reads[i] += sources >> i & 1;
+    *s = g_mac;
+    return sources;
+}
+unsigned sampler_news(void) { unsigned n = g_news; g_news = 0; return n; }
+int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max) {
+    (void)now, (void)busy, (void)gpu, (void)max;
+    out[0] = (app_t){.name = "App", .value = (float)by};
+    return ++g_app_calls % 2 == 0;  // finds nobody the first time, like the real one
+}
+int apps_busiest(double now, float busy, char *name, size_t cap, float *cores) {
+    (void)now;
+    strlcpy(name, g_busiest, cap);
+    *cores = busy;
+    return g_busiest[0] != 0;
+}
+void apps_pause(void) {}
+void apps_close(void) { g_closed++; }
+
+// ----------------------------------------------------------------------------------------
+#define UNIX (60.0 * 29000000)
+static double g_now = 1000.3;
+static int g_updates, g_alerts[A_COUNT];
+static char g_title[64], g_text[128];
+
+static void updated(unsigned sources) { (void)sources; g_updates++; }
+static void alert(alert_t kind, const char *title, const char *text) {
+    g_alerts[kind]++;
+    strlcpy(g_title, title, sizeof g_title);
+    strlcpy(g_text, text, sizeof g_text);
+}
+
+static int run(double seconds) {  // returns the number of steps
+    int steps = 0;
+    for (double end = g_now + seconds; g_now < end; steps++) {
+        double wait = engine_step(g_now, UNIX + g_now);
+        CHECK(wait >= 0 && wait <= 60);
+        g_now += fmax(wait, 0) + 0.02;
+    }
+    return steps;
+}
+
+static void reset(unsigned alerts) {
+    config_t c;
+    config_default(&c);
+    c.alerts = alerts;
+    engine_configure(&c);
+    engine_watch(1, -1);
+    engine_conditions(0, 0);
+    run(1);
+    memset(g_reads, 0, sizeof g_reads);
+    memset(g_alerts, 0, sizeof g_alerts);
+    g_updates = 0;
+}
+
+static void reads_only_what_is_shown(void) {
+    reset(0);
+    int steps = run(120);
+    CHECK(steps >= 59 && steps <= 62);
+    CHECK(g_reads[SRC_CPU] >= 59 && g_reads[SRC_CPU] <= 61);
+    CHECK(g_reads[SRC_MEMORY] >= 59);
+    CHECK(g_reads[SRC_WATTS] >= 3 && g_reads[SRC_WATTS] <= 5);  // no tile: only for the history
+    CHECK(!g_reads[SRC_CORES] && !g_reads[SRC_FANS] && !g_reads[SRC_PURGEABLE] && !g_reads[SRC_BATTERY]);
+    CHECK(g_updates == steps);
+}
+
+static void hidden_means_once_a_minute(void) {
+    reset(0);
+    engine_watch(0, -1);
+    run(1);
+    memset(g_reads, 0, sizeof g_reads);
+    int steps = run(600);
+    CHECK(steps >= 9 && steps <= 11);
+    CHECK(g_reads[SRC_CPU] >= 9 && g_reads[SRC_CPU] <= 11);
+}
+
+static void a_page_brings_its_own_sources(void) {
+    static const struct { int page; source_t source; } c[] = {
+        {M_CPU, SRC_CORES}, {M_GPU, SRC_GPU_TEMP}, {M_MEMORY, SRC_SWAP}, {M_DISK, SRC_PURGEABLE}, {M_POWER, SRC_FANS}, {M_POWER, SRC_POWER_DETAIL},
+    };
+    config_t config;
+    uint16_t closed[SRC_COUNT], open[SRC_COUNT], hidden[SRC_COUNT];
+    config_default(&config);
+    engine_plan(&config, 1, -1, 0, closed);
+    engine_plan(&config, 0, M_POWER, 0, hidden);
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        engine_plan(&config, 1, c[i].page, 0, open);
+        CHECK(!closed[c[i].source] && !hidden[c[i].source] && open[c[i].source]);
+        CHECK(open[SRC_CPU] == 1 && open[SRC_NETWORK] == 1);
+    }
+    engine_plan(&config, 1, -1, 1, open);  // Low Power Mode
+    CHECK(closed[SRC_CPU] == 2 && open[SRC_CPU] == 5);
+    config.refresh = 1;
+    config_parse_tiles(&config, "temperature:both");
+    engine_plan(&config, 1, -1, 0, open);
+    CHECK(open[SRC_CPU_TEMP] == 5 && open[SRC_CPU] == 30);
+}
+
+static void the_panel_gets_its_apps_quickly(void) {
+    reset(0);
+    engine_watch(1, M_GPU);
+    g_app_calls = 0;
+    double opened = g_now;
+    for (int found = 0; !found && g_now < opened + 5;) {
+        double wait = engine_step(g_now, UNIX + g_now);
+        const state_t *s = engine_lock();
+        CHECK(s->page == M_GPU);
+        found = s->apps;
+        engine_unlock();
+        if (!found) g_now += wait + 0.001;
+    }
+    CHECK(g_now - opened < 0.6);
+    CHECK(engine_lock()->app[0].value == M_GPU);
+    engine_unlock();
+    engine_watch(1, M_CPU);
+    engine_step(g_now, UNIX + g_now);
+    CHECK(!engine_lock()->apps_ready);  // the old page's apps are not shown on the new one
+    engine_unlock();
+    g_closed = 0;
+    engine_watch(1, -1);
+    run(3);
+    CHECK(g_closed > 0);
+}
+
+static void news_is_read_at_once(void) {
+    reset(0);
+    g_news = SOURCE(SRC_BATTERY);
+    engine_step(g_now, UNIX + g_now);
+    CHECK(g_reads[SRC_BATTERY] == 1);
+}
+
+static void a_busy_minute_is_attributed(void) {
+    char name[APP_NAME];
+    float cores;
+    reset(0);
+    g_busiest = "Compiler";
+    g_mac.cpu = 0.5f;
+    double from = UNIX + g_now;
+    run(200);
+    CHECK(history_top(from, UNIX + g_now, name, sizeof name, &cores));
+    CHECK_STR(name, "Compiler");
+    CHECK_NEAR(cores, 5, 0.3);
+    g_mac.cpu = 0.02f;
+    g_busiest = "";
+}
+
+static void alerts_fire_once_and_only_if_wanted(void) {
+    reset(1u << A_CPU | 1u << A_BATTERY | 1u << A_HEAT);
+    g_mac.mem_pressure = 4;  // nobody asked for this one
+    run(90);
+    CHECK(!g_alerts[A_MEMORY]);
+    g_mac.mem_pressure = 1;
+
+    g_busiest = "Compiler";
+    g_mac.cpu = 1;
+    run(240);
+    CHECK(!g_alerts[A_CPU]);
+    run(400);
+    CHECK(g_alerts[A_CPU] == 1);
+    CHECK_STR(g_text, "Compiler is using 10.0 of 10 cores.");
+    g_mac.cpu = 0.02f;
+    g_busiest = "";
+
+    g_mac.battery = 0.19f;
+    g_mac.plugged_in = 0;
+    run(120);
+    CHECK(g_alerts[A_BATTERY] == 1);
+    CHECK_STR(g_title, "Battery at 19%");
+    g_mac.plugged_in = 1;
+    engine_conditions(0, 3);
+    run(120);
+    CHECK(g_alerts[A_HEAT] == 1);
+    engine_conditions(0, 0);
+}
+
+static void every_alert_has_words(void) {
+    for (int i = 0; i < A_COUNT; i++) {
+        char title[64] = "", text[128] = "";
+        alert_text((alert_t)i, &g_mac, "", 0, title, text);
+        CHECK(title[0] && text[0]);
+    }
+}
+
+int main(void) {
+    g_mac = (snapshot_t){.cores = 10, .cpu = 0.02f, .has_gpu = 1, .mem_total = 100, .mem_used = 50, .mem_pressure = 1, .disk_total = 100, .disk_free = 50,
+                         .has_battery = 1, .battery = 0.8f, .plugged_in = 1, .battery_minutes = -1};
+    config_t c;
+    config_default(&c);
+    engine_init(&c, NULL, (engine_events_t){updated, alert});
+    RUN(reads_only_what_is_shown);
+    RUN(hidden_means_once_a_minute);
+    RUN(a_page_brings_its_own_sources);
+    RUN(the_panel_gets_its_apps_quickly);
+    RUN(news_is_read_at_once);
+    RUN(a_busy_minute_is_attributed);
+    RUN(alerts_fire_once_and_only_if_wanted);
+    RUN(every_alert_has_words);
+    engine_close();
+    return report();
+}

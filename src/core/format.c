@@ -26,7 +26,7 @@ static char *put_tenths(char *p, double v) {
     return put_int(p, t % 10);
 }
 
-static double positive(double v) { return v > 0 ? v : 0; }  // also turns NaN into 0
+static double positive(double v) { return v > 0 ? fmin(v, 1e18) : 0; }  // also turns NaN into 0, and fits an integer
 
 // The value in the largest unit that keeps it at or above 1, with one decimal below
 // `whole_from`. Rounding is considered first, so 999.6 KB is "1.0 MB", never "1000 KB".
@@ -71,6 +71,7 @@ void fmt_memory(char *out, double b) {
 
 void fmt_watts(char *out, float w) {
     double v = positive(w);
+    if (v > 0 && v < 0.9995) { put_text(put_int(out, (uint64_t)(v * 1000 + 0.5)), " mW"); return; }
     put_text(v >= 99.95 ? put_int(out, (uint64_t)(v + 0.5)) : put_tenths(out, v), " W");
 }
 

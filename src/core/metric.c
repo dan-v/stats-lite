@@ -42,7 +42,7 @@ void metric_value(metric_t m, const snapshot_t *s, const config_t *c, char *out)
         return;
     case M_POWER:
         fmt_percent(out, s->watts / 100);  // whole watts
-        if (s->watts >= 99.5f) fmt_watts(out, s->watts);
+        if (s->watts >= 99.5f) fmt_watts(out, roundf(s->watts));
         if ((unit = strpbrk(out, "% "))) strcpy(unit, s->watts < 99.5f ? "W" : "");
         return;
     default: fmt_percent(out, metric_fraction(m, s));

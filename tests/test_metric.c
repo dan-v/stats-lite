@@ -1,0 +1,95 @@
+#include "demo.h"
+#include "format.h"
+#include "metric.h"
+#include "test.h"
+
+static config_t g_config;
+
+static const char *value(metric_t m, const snapshot_t *s) {
+    static char out[FMT_CAP];
+    metric_value(m, s, &g_config, out);
+    return out;
+}
+
+static void numbers_fit_a_tile(void) {
+    snapshot_t s;
+    demo_snapshot(&s);
+    CHECK_STR(value(M_CPU, &s), "39%");
+    CHECK_STR(value(M_NETWORK, &s), "1.2M");
+    CHECK_STR(value(M_POWER, &s), "18W");
+    CHECK_STR(value(M_TEMPERATURE, &s), "62\x01");
+    s.cpu = 1;
+    CHECK_STR(value(M_CPU, &s), "100");
+    for (float w = 0; w < 400; w += 0.3f) {
+        s.watts = w;
+        CHECK(strlen(value(M_POWER, &s)) <= 4);
+    }
+    s.watts = 99.6f;
+    CHECK_STR(value(M_POWER, &s), "100");
+    s.cpu_temp = 0;
+    CHECK_STR(value(M_TEMPERATURE, &s), "--");
+}
+
+static void an_empty_snapshot_is_harmless(void) {
+    const snapshot_t s = {0};
+    char text[96];
+    for (int m = 0; m < M_COUNT; m++) {
+        CHECK(value((metric_t)m, &s)[0]);
+        metric_sentence((metric_t)m, &s, text, sizeof text);
+        CHECK(text[0]);
+        CHECK(isfinite(metric_fraction((metric_t)m, &s)));
+    }
+}
+
+static void sentences(void) {
+    snapshot_t s;
+    char text[96];
+    demo_snapshot(&s);
+#define SAYS(m, want) (metric_sentence(m, &s, text, sizeof text), CHECK_STR(text, want))
+    SAYS(M_CPU, "5.5 of 14 cores busy");
+    SAYS(M_BATTERY, "5h 12m left");
+    s.charging = s.plugged_in = 1;
+    SAYS(M_BATTERY, "Full in 5h 12m");
+    s.battery_minutes = -1;
+    SAYS(M_BATTERY, "Charging");
+    s.online = 0;
+    SAYS(M_NETWORK, "Not connected");
+}
+
+static void what_deserves_attention(void) {
+    snapshot_t s;
+    demo_snapshot(&s);
+    for (int m = 0; m < M_COUNT; m++) CHECK(metric_attention((metric_t)m, &s) == CALM);
+    s.mem_pressure = 2;
+    CHECK(metric_attention(M_MEMORY, &s) == WARNING);
+    s.mem_pressure = 4;
+    CHECK(metric_attention(M_MEMORY, &s) == CRITICAL);
+    s.battery = 0.15f;
+    CHECK(metric_attention(M_BATTERY, &s) == WARNING);
+    s.plugged_in = 1;
+    CHECK(metric_attention(M_BATTERY, &s) == CALM);
+    s.disk_free = s.disk_total / 50;
+    CHECK(metric_attention(M_DISK, &s) == WARNING);  // what can be purged counts as free
+    s.disk_purgeable = 0;
+    CHECK(metric_attention(M_DISK, &s) == CRITICAL);
+}
+
+static void scales_are_round_and_large_enough(void) {
+    for (float peak = 1; peak < 1e10f; peak *= 1.37f)
+        for (int m = M_NETWORK; m <= M_POWER; m++) {
+            float top = metric_scale((metric_t)m, peak), lead = top / powf(10, floorf(log10f(top) + 0.001f));
+            CHECK(top >= peak * 0.998f);
+            CHECK(fabsf(lead - 1) < 0.01f || fabsf(lead - 2) < 0.02f || fabsf(lead - 5) < 0.05f);
+        }
+    CHECK(metric_scale(M_CPU, 0.1f) == 1);
+}
+
+int main(void) {
+    config_default(&g_config);
+    RUN(numbers_fit_a_tile);
+    RUN(an_empty_snapshot_is_harmless);
+    RUN(sentences);
+    RUN(what_deserves_attention);
+    RUN(scales_are_round_and_large_enough);
+    return report();
+}

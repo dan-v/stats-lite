@@ -11,6 +11,6 @@ void fmt_rate(char *out, double bytes_per_s);    // "84 KB/s", "1.2 MB/s", "120 
 void fmt_rate_short(char *out, double bytes_per_s);  // "84K", "1.2M", "120M": at most four characters
 void fmt_bytes(char *out, double bytes);         // decimal units, as Finder shows disks: "412 GB"
 void fmt_memory(char *out, double bytes);        // binary units, as macOS shows memory: "14.2 GB"
-void fmt_watts(char *out, float watts);          // "0.3 W", "14.2 W", "104 W"
+void fmt_watts(char *out, float watts);          // "85 mW", "14.2 W", "104 W"
 void fmt_temperature(char *out, float celsius, int fahrenheit);  // "58" and a degree sign (gfx.h, CH_DEGREE)
 void fmt_duration(char *out, int64_t seconds);   // "3d 4h", "4h 12m", "12m"

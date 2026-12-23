@@ -35,13 +35,31 @@ $(APP): $(BIN) resources/Info.plist
 dev:
 	$(MAKE) BUILD=build/dev BUNDLE_ID=dev.statslite.dev
 
-test: build/test_core
-	./build/test_core
+# Every tests/test_x.c is a program of its own. The core is a library here, so a test that
+# brings its own version of a module (see test_apps.c) gets that instead of the real one.
+TESTS     := $(patsubst tests/%,%,$(basename $(wildcard tests/test_*.[cm])))
+TESTFLAGS := -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) -O1 -g -Wall -Wextra -Wno-unused-parameter \
+             -Wno-missing-field-initializers -fsanitize=address,undefined -fno-sanitize-recover=undefined
 
-build/test_core: tests/test_core.c $(CORE) src/core/*.h
-	@mkdir -p build
-	clang $(CFLAGS) -O1 -fsanitize=address,undefined tests/test_core.c $(CORE) -framework CoreText -framework CoreGraphics \
-	  -framework IOKit -framework CoreFoundation -framework SystemConfiguration -framework CoreServices -framework IOSurface -o $@
+test: $(TESTS:%=build/tests/%.ok)
+
+build/tests/%.ok: build/tests/%
+	@out=$$($< 2>&1); code=$$?; printf '%-18s %s\n' $* "$$out"; [ $$code = 0 ] && touch $@
+
+build/tests/core/%.o: src/core/%.c src/core/*.h Makefile
+	@mkdir -p $(dir $@)
+	@clang $(TESTFLAGS) -c $< -o $@
+
+build/tests/libcore.a: $(CORE:src/core/%.c=build/tests/core/%.o)
+	@rm -f $@ && ar rc $@ $^ 2>/dev/null
+
+build/tests/test_preferences: tests/test_preferences.m src/app/Preferences.m build/tests/libcore.a tests/test.h
+	@clang $(TESTFLAGS) -fobjc-arc $< src/app/Preferences.m build/tests/libcore.a $(FRAMEWORKS) -o $@
+
+build/tests/test_%: tests/test_%.c build/tests/libcore.a tests/test.h tools/demo.c
+	@clang $(TESTFLAGS) $< tools/demo.c build/tests/libcore.a $(FRAMEWORKS) -o $@
+
+.SECONDARY:
 
 scratch:
 	tools/scratch/build.sh

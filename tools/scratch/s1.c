@@ -8,7 +8,7 @@
 #include <unistd.h>
 static uint64_t ins(void) { struct rusage_info_v4 r; proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&r); return r.ri_instructions; }
 static double now(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1e9; }
-static const char *N[] = {"cpu","cores","gpu","memory","swap","network","disk","disk space","watts","cpu temp","gpu temp","fans","battery","power detail"};
+static const char *N[] = {"cpu","cores","gpu","memory","swap","network","disk","disk space","purgeable","watts","cpu temp","gpu temp","fans","battery","power detail"};
 int main(void) { static snapshot_t s; uint64_t a = ins(); sampler_init(&s); printf("init %.0f k\n", (ins() - a) / 1e3); double cost[SRC_COUNT] = {0};
   for (int round = 0; round < 6; round++) { double t = now(); unsigned done = 0; for (int i = 0; i < SRC_COUNT; i++) { a = ins(); done |= sampler_collect(SOURCE(i), t, &s); uint64_t e = ins(); if (round == 0 || round == 5) printf("%s%-13s %7.1f k", i % 5 ? "  " : "\n", N[i], (e - a) / 1e3); } printf("\nround %d delivered %x\n", round, done); usleep(1000000); }
   printf("cpu %.3f user %.3f sys %.3f load %.2f | clusters %d: %s, %s | gpu %.2f mem %.2f GB\n", s.cpu, s.cpu_user, s.cpu_system, s.load, s.clusters, s.cluster_name[0], s.cluster_name[1], s.gpu, s.gpu_memory / 1073741824.0);
