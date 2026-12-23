@@ -3,6 +3,7 @@
 #   make            build/StatsLite.app (release, ad-hoc signed)
 #   make dev        the same under a bundle ID of its own: other settings, history and login item
 #   make test       unit tests, under the address and undefined behavior sanitizers
+#   make pictures   docs/*.png, from invented data
 #   make bench      what the core costs, without the app (about 90 s)
 BUILD    ?= build
 APP      := $(BUILD)/StatsLite.app
@@ -69,7 +70,14 @@ build/bench: bench/bench.c bench/meter.h tools/demo.c $(CORE) src/core/*.h Makef
 	@mkdir -p $(dir $@)
 	clang $(CFLAGS) -Itools $< tools/demo.c $(CORE) $(LDFLAGS) -o $@
 
+pictures: build/snapshot
+	./build/snapshot docs
+
+build/snapshot: tools/snapshot.c tools/demo.c $(CORE) src/core/*.h tools/demo.h Makefile
+	@mkdir -p $(dir $@)
+	clang $(CFLAGS) -Itools $< tools/demo.c $(CORE) $(LDFLAGS) -framework ImageIO -o $@
+
 clean:
 	rm -rf build
 
-.PHONY: all dev test bench clean
+.PHONY: all dev test bench pictures clean

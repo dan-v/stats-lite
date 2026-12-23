@@ -46,20 +46,31 @@ void demo_history(void) {
         [H_DISK_READ] = {4e6f, 9e5f, 0.03f, 4e7f},     [H_DISK_WRITE] = {2e6f, 6e5f, 0.02f, 3e7f},   [H_POWER] = {15, 1.2f, 0.02f, 60},
         [H_TEMPERATURE] = {58, 0.7f, 0, 98},
     };
+    snapshot_t m;
+    demo_snapshot(&m);
+    const float now[H_COUNT] = {
+        [H_CPU] = m.cpu, [H_CPU_SYSTEM] = m.cpu_system, [H_GPU] = m.gpu, [H_MEMORY] = (float)m.mem_used / (float)m.mem_total,
+        [H_NET_IN] = (float)m.net_in, [H_NET_OUT] = (float)m.net_out, [H_DISK_READ] = (float)m.disk_read, [H_DISK_WRITE] = (float)m.disk_write,
+        [H_POWER] = m.watts, [H_TEMPERATURE] = m.cpu_temp,
+    };
     history_open(NULL);
     for (int s = 0; s < H_COUNT; s++) {
         uint32_t seed = 77 + (uint32_t)s * 13;
         float v = shape[s].base;
-        for (int m = HISTORY_MINUTES - 1; m > 0; m--) {
-            double t = DEMO_UNIX - m * 60, hour = fmod(t / 3600, 24);
+        for (int ago = HISTORY_MINUTES - 1; ago > 0; ago--) {
+            double t = DEMO_UNIX - ago * 60, hour = fmod(t / 3600, 24);
             float day = s == H_MEMORY ? 1 : 0.35f + 0.9f * expf(-powf(((float)hour - 14) / 5, 2));
-            history_add((series_t)s, DEMO_NOW - m * 60, t, 60, fminf(wave(&seed, &v, shape[s].base * day, shape[s].swing, shape[s].burst), shape[s].max));
+            history_add((series_t)s, DEMO_NOW - ago * 60, t, 60, fminf(wave(&seed, &v, shape[s].base * day, shape[s].swing, shape[s].burst), shape[s].max));
         }
-        for (int k = LIVE_SECONDS; k >= 0; k--)
-            history_add((series_t)s, DEMO_NOW - k, DEMO_UNIX - k, 1, fminf(wave(&seed, &v, shape[s].base, shape[s].swing * 0.6f, shape[s].burst * 0.6f), shape[s].max));
+        for (int k = LIVE_SECONDS; k >= 0; k--) {
+            float y = fminf(wave(&seed, &v, shape[s].base, shape[s].swing * 0.6f, shape[s].burst * 0.6f), shape[s].max);
+            float late = k < 40 ? 1 - (float)k / 40 : 0;  // the graphs end at the numbers above them
+            late *= late * (3 - 2 * late);
+            history_add((series_t)s, DEMO_NOW - k, DEMO_UNIX - k, 1, y + (now[s] - y) * late);
+        }
     }
     static const char *const names[] = {"Xcode", "Safari", "Final Cut Pro", "Docker", "Blender"};
-    for (int m = 1; m < HISTORY_MINUTES; m += 7) history_set_top(DEMO_UNIX - m * 60, names[m / 7 % 5], 2.5f);
+    for (int ago = 1; ago < HISTORY_MINUTES; ago += 7) history_set_top(DEMO_UNIX - ago * 60, names[ago / 7 % 5], 2.5f);
 }
 
 int demo_apps(usage_t by, app_t *out, int max) {
