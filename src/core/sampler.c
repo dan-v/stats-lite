@@ -19,18 +19,15 @@
 #include <sys/param.h>
 #include <sys/sysctl.h>
 
-#define MAX_GAP 150  // seconds; the average over a longer pause says nothing about now
-
 static host_t g_host;
 
 // Two counters that only grow, turned into rates.
 typedef struct { uint64_t last[2]; double t; } counter_t;
 
-#define TOO_SOON 0.2  // seconds; over less than that a rate says little, and its peak would stay in the history
 static int rate(counter_t *c, double now, uint64_t a, uint64_t b, double *per_s_a, double *per_s_b) {
     double dt = now - c->t;
     if (c->t > 0 && dt >= 0 && dt < TOO_SOON) return 0;
-    int ok = c->t > 0 && dt > 0 && dt < MAX_GAP && a >= c->last[0] && b >= c->last[1];
+    int ok = c->t > 0 && dt > 0 && dt < LONG_GAP && a >= c->last[0] && b >= c->last[1];
     *per_s_a = ok ? (double)(a - c->last[0]) / dt : 0;
     *per_s_b = ok ? (double)(b - c->last[1]) / dt : 0;
     *c = (counter_t){{a, b}, now};
@@ -101,7 +98,7 @@ static int read_cpu(double now, snapshot_t *s) {
     if (last_t > 0 && now - last_t < TOO_SOON) return 0;
     mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT;
     if (host_statistics(g_host, HOST_CPU_LOAD_INFO, (host_info_t)&t, &n) != KERN_SUCCESS || !shares(&t, &last, &user, &system)) return 0;
-    int ok = last_t > 0 && now - last_t < MAX_GAP;
+    int ok = last_t > 0 && now - last_t < LONG_GAP;
     if (ok) s->cpu_user = user, s->cpu_system = system, s->cpu = user + system;
     last_t = now;
     return ok;
@@ -115,7 +112,7 @@ static int read_cores(double now, snapshot_t *s) {
     mach_msg_type_number_t size = 0;
     if (host_processor_info(g_host, PROCESSOR_CPU_LOAD_INFO, &n, &info, &size) != KERN_SUCCESS) return 0;
     const ticks_t *t = (const ticks_t *)info;
-    int ok = last_t > 0 && now - last_t < MAX_GAP;
+    int ok = last_t > 0 && now - last_t < LONG_GAP;
     float user, system;
     for (int i = 0; i < MIN((int)n, s->cores); i++)
         if (shares(&t[i], &last[i], &user, &system) && ok) s->core[i] = user + system;

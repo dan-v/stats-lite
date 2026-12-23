@@ -15,8 +15,6 @@
 #include <sys/param.h>
 #include <time.h>
 
-#define LONG_GAP 150        // seconds between two steps: the Mac has slept
-#define SOONEST 0.2         // seconds between two readings of a rate, see sampler.c
 #define APPS_PERIOD 2       // seconds
 #define GPU_IDLE 0.03f
 #define CPU_JUMP 0.05f      // the GPU may have work as well
@@ -162,7 +160,7 @@ static void record(unsigned done, double now, double unix_now) {
 static int starts_over(source_t source, double now) {
     double span = now - g_read[source];
     if (source == SRC_CPU) return !g_read[source] || span > LONG_GAP;
-    return (source == SRC_NETWORK || source == SRC_DISK) && span >= SOONEST;
+    return (source == SRC_NETWORK || source == SRC_DISK) && span >= TOO_SOON;
 }
 
 static int note_cpu(double now, double unix_now) {
@@ -186,7 +184,7 @@ static void attribute(double now, double unix_now) {
 // ---- Alerts --------------------------------------------------------------------------
 static void watch(unsigned done, double now, double unix_now) {
     const snapshot_t *s = &g_latest;
-    double free = s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / (double)s->disk_total : 1;
+    double free = metric_disk_free(s);
     // A rule waits for its reading. The disk's waits for the first estimate of what can be freed, too.
     const struct { int on, off; double hold; unsigned source; } rule[A_COUNT] = {
         [A_CPU] = {g_culprit.cpu > 0.9f, g_culprit.cpu < 0.7f, 300, SOURCE(SRC_CPU)},

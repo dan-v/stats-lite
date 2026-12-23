@@ -83,8 +83,12 @@ void metric_sentence(metric_t m, const snapshot_t *s, char *out, size_t cap) {
     }
 }
 
+double metric_disk_free(const snapshot_t *s) {
+    return s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / (double)s->disk_total : 1;
+}
+
 attention_t metric_attention(metric_t m, const snapshot_t *s) {
-    double free = s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / (double)s->disk_total : 1;
+    double free = metric_disk_free(s);
     switch (m) {
     case M_MEMORY: return s->mem_pressure >= 4 ? CRITICAL : s->mem_pressure >= 2 ? WARNING : CALM;
     case M_DISK: return free < 0.05 ? CRITICAL : free < 0.1 ? WARNING : CALM;

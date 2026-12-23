@@ -1,5 +1,7 @@
 #include "culprit.h"
 
+#include "stats.h"
+
 #include <math.h>
 #include <string.h>
 #include <sys/param.h>
@@ -10,7 +12,6 @@
 #define STUCK_FOR 300    // after so many seconds
 #define CHANGE 0.5f      // cores more or less than at the last look, or
 #define CHANGE_PART 0.3f // this part of them, if that is more: somebody came or left
-#define GAP 150          // seconds without a reading: the Mac slept
 
 static const uint8_t kMinutes[] = {1, 2, 5};  // between looks
 #define LAST_STEP ((int)sizeof kMinutes - 1)
@@ -20,7 +21,7 @@ static int64_t minute_of(double unix_time) { return (int64_t)floor(unix_time / 6
 static int stuck(const culprit_t *c, double now) { return c->floor_since > 0 && now - c->floor_since >= STUCK_FOR; }
 
 int culprit_reading(culprit_t *c, double now, double unix_now, double span, float cpu, int cores) {
-    if (span > GAP) {  // what happened before belongs to another time
+    if (span > LONG_GAP) {
         c->asking = 0;
         c->floor_since = 0;
     }
