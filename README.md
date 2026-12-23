@@ -1,31 +1,42 @@
 # Stats Lite
 
-A menu bar system monitor for Apple Silicon Macs: CPU, GPU, memory, disk, network, sensors, battery, Bluetooth accessory batteries and a clock. It is a from-scratch rewrite of [Stats](https://github.com/exelban/stats) that aims to cost as little as possible to run.
+A menu bar system monitor for Apple silicon Macs that costs next to nothing to run: CPU, GPU, memory, network, disk, power, temperature and battery, each with its number right above its graph.
 
-<p>
-  <img src="docs/menubar-sparklines.png" width="218" alt="Menu bar: CPU, GPU and RAM with sparklines, disk, network speed">
-  <br>
-  <img src="docs/menubar-charts.png" width="346" alt="Menu bar: percentages with history charts">
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/menubar-dark.png">
+  <img src="docs/menubar-light.png" width="322" alt="Menu bar tiles: numbers with graphs below them, numbers only, and a mix with network, power and battery">
+</picture>
 
-<img src="docs/panel.png" width="340" alt="Panel opened from the menu bar (rendered with sample data)">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
+  <img src="docs/panel-light.png" width="1000" alt="The panel on its CPU, memory and network pages">
+</picture>
+
+<sub>Pictures drawn by the app's own code from invented data.</sub>
 
 ## Use
 
-- **Menu bar.** Each module shows a percentage, a percentage with a small sparkline of the last minute, a history chart, or both. The label turns into a red "CPU!" while the Mac is thermally throttling.
-- **Hover.** Current values, recent peaks and when they happened, and the busiest process of the last hour.
-- **Click.** A panel with live charts and 24-hour history, per-core load, top processes by CPU, GPU and memory, recent CPU spikes and who caused them, memory breakdown, disk space and activity, and sections for the other enabled modules.
-- **Right-click.** Settings: modules, display style, refresh rate per module, colored or monochrome charts, labels, notifications and launch at login.
+- **Menu bar.** Every metric is a tile with a number, a graph, or both. The graph covers the last minutes of exactly the number above it. A tile's label gets a "!" and a warning color when something needs attention.
+- **Click a tile** for the panel, open on that metric: the number, its graph over 5 minutes, an hour, a day or a week, the facts behind it, and the apps that use the most. Point at the graph to read a moment, and to see who kept the CPU busy then.
+- **Each page lists apps**: by CPU, GPU, memory, network, disk and power. Click one to quit it or to show it in Finder.
+- **Keyboard.** Arrows turn pages, Tab moves on, Return presses, Esc closes, Cmd-comma opens the settings. VoiceOver reads everything.
+- **Right-click** the item for Settings: tiles and their order, an update every 1, 2 or 5 seconds, color or plain graphs, °C or °F, notifications, open at login.
+- **Notifications** are off until you turn them on: CPU busy for 5 minutes, memory running out, disk almost full, battery at 20%, Mac running hot.
 
-Default refresh rates: CPU, memory and network every second, GPU every 2 s, sensors every 3 s, disk space every minute. The battery updates on power events and the clock on the minute. Notifications are opt-in: CPU above 90% for 30 s, critical memory pressure, disk space under 10%, battery at 20%.
+The app contains no networking code. "Check for Updates" opens the releases page in your browser.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-more-dark.png">
+  <img src="docs/panel-more-light.png" width="1000" alt="The panel on its GPU, disk and power pages">
+</picture>
 
 ## Install
 
-Requires macOS 13 or later on Apple Silicon.
+Requires macOS 13 or later on Apple silicon.
 
-Download `StatsLite.zip` from [Releases](https://github.com/dan-v/stats-lite/releases), unzip it and move `Stats Lite.app` to Applications. The app is not notarized, so macOS blocks the first launch: allow it under System Settings → Privacy & Security → Open Anyway, or run `xattr -dr com.apple.quarantine "/Applications/Stats Lite.app"`.
+Download `StatsLite.zip` from [Releases](https://github.com/dan-v/stats-lite/releases), unzip it and move `Stats Lite.app` to Applications. The app is not notarized, so macOS blocks the first launch: allow it under System Settings → Privacy & Security → Open Anyway.
 
-To build from source with the Xcode Command Line Tools:
+To build it with the Xcode Command Line Tools:
 
 ```sh
 make
@@ -33,39 +44,47 @@ cp -R build/StatsLite.app "/Applications/Stats Lite.app"
 open "/Applications/Stats Lite.app"
 ```
 
-`make test` runs the unit tests. `StatsLite --sample 3` prints every metric three times without starting the UI.
+With an SDK older than macOS 26 the panel gets the older translucent background instead of glass.
 
-## Resource use
+## What it costs
 
-Four modules (CPU, GPU, memory, disk) refreshing every second on an M5 Pro; medians of three one-minute runs:
+On an M1 Pro, with CPU, GPU and memory as numbers with graphs, updated every 2 seconds:
 
-| | CPU | Energy/min | Wakeups/min | Memory |
-|---|---|---|---|---|
-| Stats 3.0.23 | 2.81% | 440 mJ | 303 | 149 MB |
-| Stats Lite | 0.037% | 4.5 mJ | 60 | 13.8 MB |
+| | Instructions | Wake-ups | Memory |
+|---|---|---|---|
+| In the menu bar | 0.12 to 0.19 million/s | 0.3 to 0.5/s | 12 MB |
+| Panel open on the CPU page | 5.5 to 5.9 million/s | 1.6 to 1.8/s | 23 MB |
+| Hidden, locked or asleep (without the app around it) | 0.004 million/s | about one reading a minute | |
 
-Most of what remains is the cost of waking once a second, reading the GPU driver's statistics, and handing the window server one new image. [BENCHMARKS.md](BENCHMARKS.md) has the measurements, including what was tried and rejected; the tools are in [bench/](bench/).
+One core of that machine retires billions of instructions a second. [BENCHMARKS.md](BENCHMARKS.md) has the measurements, how to repeat them, and what was tried and dropped.
 
 ## How it works
 
-- C core, AppKit shell, one thread, one timer that fires only as often as the fastest visible module needs. Nothing runs while the display sleeps, the screen is locked, or a full-screen app hides the menu bar.
-- Each metric comes from the cheapest kernel interface measured for it. GPU statistics are read with a hand-built IOKit Mach message parsed in place.
-- The menu bar and panel are drawn into IOSurfaces handed to Core Animation by reference. Only changed cells and rows are repainted, and charts scroll their existing pixels instead of redrawing. Text is composited from a glyph atlas by a small AArch64 routine.
-- Top processes are read only while the panel is open, with idle processes checked less often. GPU shares come from the GPU driver's per-client usage counters.
+A C core without any UI, and a thin AppKit shell around it.
+
+- One engine thread reads what is due and sleeps until the next thing is. All periods hang on the same clock, so metrics share wake-ups.
+- What is not on screen is read once in 30 seconds for the history, and once a minute while the item is hidden. An idle GPU is read every other time.
+- Tiles are drawn into an IOSurface with several frames side by side. Showing the next frame only moves the layer's `contentsRect`, from the engine's thread, and only if a pixel would differ.
+- Apps are read only while the panel is open, idle ones less often. While the CPU is busy they are also read once a minute, so that the graph can say who it was.
+- A week of minutes sits in a memory-mapped file in Application Support.
 
 ```
-src/core/   sampling (sampler, fastio, smc, procs), history, rendering (render, blit, blit_arm64.S, panel)
-src/app/    main.m: status item, timer, panel window, settings
-tests/      unit tests, including pixel-exact checks of the incremental drawing paths
-bench/      measurement tools and results
+src/core/   reading (sampler, power, ioreg, processes, gpuclients, netclients), engine, schedule,
+            history, alerts, drawing (gfx, theme, strip, panel)
+src/app/    status item, panel window, settings
+tests/      a program per module, run under the address and undefined behavior sanitizers
+bench/      the core without the app, and a comparison of two builds
+tools/      the invented machine, and the pictures above
 ```
 
-## Limitations
+`make test` runs the tests, `make bench` measures the core, `make pictures` draws the pictures, and `make dev` builds a copy with its own bundle ID that does not touch the settings of an installed one.
 
-- Apple Silicon only: sensor keys are per chip generation and GPU data comes from the Apple GPU driver.
-- Top processes by CPU and memory are limited to the current user's processes; GPU covers all processes.
-- Bluetooth batteries cover AirPods and Apple keyboards, mice and trackpads; devices that report battery only over Bluetooth LE are not read.
-- No remote monitoring and no desktop widgets.
+## Limits
+
+- Apple silicon only. GPU, sensor, power and per-app network figures come from interfaces Apple does not document, and may need work for a new chip or macOS.
+- Processes of other users, the system's included, can only be read as part of the launchd job they belong to.
+- Next to a notch macOS hides items that do not fit. Opening the app again shows its settings, where you can make it narrower.
+- No fan control, no widgets, no remote monitoring.
 
 ## License
 
