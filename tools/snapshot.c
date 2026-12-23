@@ -59,6 +59,7 @@ static int save(const canvas_t *c, const char *directory, const char *name, int 
 
 static color_t backdrop(int look) { return look & LOOK_DARK ? 0xff1f2024 : 0xfff3f3f5; }
 
+// The mouse is on the chart of the network page, to show what that does.
 static int panels(const char *directory, const char *name, const int *page, int pages, int look) {
     canvas_t all = blank((PANEL_WIDTH + GAP) * (float)pages - GAP, PANEL_HEIGHT);
     for (int i = 0; i < pages; i++) {
@@ -68,7 +69,9 @@ static int panels(const char *directory, const char *name, const int *page, int 
         g_state.page = page[i];
         g_state.apps = demo_apps((usage_t)page[i], g_state.app, APP_ROWS);
         g_state.apps_ready = 1;
-        panel_draw(&one, &(view_t){.page = page[i], .look = look}, &g_state, region, NULL, NULL, NULL);
+        view_t v = {.page = page[i], .look = look};
+        if (page[i] == M_NETWORK) v.hover = R_CHART, v.hover_x = 129;
+        panel_draw(&one, &v, &g_state, region, NULL, NULL, NULL);
         gfx_round(&all, x, 0, PANEL_WIDTH, PANEL_HEIGHT, 18, backdrop(look));
         put(&all, one.px, one.stride, one.w, one.h, (int)(x * SCALE), 0);
         free(one.px);
