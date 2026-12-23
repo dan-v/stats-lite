@@ -506,13 +506,33 @@ static void temperature(char *out, const config_t *c, float v) {
     if (v > 0) fmt_temperature(out, v, c->fahrenheit);
 }
 
+static float average(const float *v, int n) {  // of what is known, 0: nothing is
+    float sum = 0;
+    int known = 0;
+    for (int i = 0; i < n; i++)
+        if (!isnan(v[i])) sum += v[i], known++;
+    return known ? sum / (float)known : 0;
+}
+
+static void fans_text(const snapshot_t *s, int whole_row, char out[FACT_CAP]) {  // with their limits, if there is room
+    const float *rpm = s->fan_rpm, *most = s->fan_max;
+    float low = rpm[0], high = low;
+    for (int i = 1; i < s->fans; i++) low = fminf(low, rpm[i]), high = fmaxf(high, rpm[i]);
+    int limits = whole_row && most[0] > 0 && (s->fans == 1 || most[1] > 0);
+    if (high < 1) strlcpy(out, "Off", FACT_CAP);
+    else if (s->fans > 2) snprintf(out, FACT_CAP, "%.0f to %.0f rpm", (double)low, (double)high);  // no room for each
+    else if (s->fans == 2 && limits) snprintf(out, FACT_CAP, "%.0f of %.0f, %.0f of %.0f rpm", (double)rpm[0], (double)most[0], (double)rpm[1], (double)most[1]);
+    else if (s->fans == 2) snprintf(out, FACT_CAP, "%.0f, %.0f rpm", (double)rpm[0], (double)rpm[1]);
+    else if (limits) snprintf(out, FACT_CAP, "%.0f of %.0f rpm", (double)rpm[0], (double)most[0]);
+    else snprintf(out, FACT_CAP, "%.0f rpm", (double)rpm[0]);
+}
+
 static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
     const snapshot_t *s = &d->s->snapshot;
     static const char *const heat[] = {"Normal", "Warm", "Limited", "Critical"};
     color_t color = d->t->metric[d->v->page];
     attention_t attention = metric_attention((metric_t)d->v->page, s);
     double today = panel_mark(RANGE_WEEK, d->s->unix_now, 0), now = d->s->unix_now;
-    float sum = 0;
     int n = 0;
 #define FACT(name, color) (f[n].label = (name), f[n].key = (color), strlcpy(f[n].value, "--", sizeof f[n].value), f[n++].value)
     switch (d->v->page) {
@@ -524,11 +544,7 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
         fmt_duration(FACT("Uptime", 0), (int64_t)d->s->now);  // that clock starts with the Mac, and nobody can set it
         break;
     case M_GPU:
-        for (int i = 0; i < k->n; i++)
-            if (!isnan(k->avg[0][i])) sum += k->avg[0][i], n++;
-        sum = n ? sum / (float)n : 0;
-        n = 0;
-        fmt_percent(FACT("Average", 0), sum);
+        fmt_percent(FACT("Average", 0), average(k->avg[0], k->n));
         fmt_percent(FACT("Peak", 0), highest(d, k, H_GPU));
         temperature(FACT("Temperature", 0), &d->s->config, s->gpu_temp);
         break;
@@ -568,16 +584,7 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
         }
         if (s->fans) {
             int alone = n % 2 == 0;  // then it has the whole row
-            char *fans = FACT(s->fans > 1 ? "Fans" : "Fan", 0);
-            float low = s->fan_rpm[0], high = low;
-            for (int i = 1; i < s->fans; i++) low = fminf(low, s->fan_rpm[i]), high = fmaxf(high, s->fan_rpm[i]);
-            if (high < 1) strlcpy(fans, "Off", FACT_CAP);
-            else if (alone && s->fans == 1 && s->fan_max[0] > 0) snprintf(fans, FACT_CAP, "%.0f of %.0f rpm", (double)high, (double)s->fan_max[0]);
-            else if (s->fans == 1) snprintf(fans, FACT_CAP, "%.0f rpm", (double)high);
-            else if (alone && s->fans == 2 && s->fan_max[0] > 0 && s->fan_max[1] > 0)
-                snprintf(fans, FACT_CAP, "%.0f of %.0f, %.0f of %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_max[0], (double)s->fan_rpm[1], (double)s->fan_max[1]);
-            else if (s->fans == 2) snprintf(fans, FACT_CAP, "%.0f, %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_rpm[1]);
-            else snprintf(fans, FACT_CAP, "%.0f to %.0f rpm", (double)low, (double)high);  // no room for each
+            fans_text(s, alone, FACT(s->fans > 1 ? "Fans" : "Fan", 0));
         }
         break;
     }
