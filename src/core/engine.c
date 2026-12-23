@@ -184,35 +184,6 @@ static void attribute(double now, double unix_now) {
 }
 
 // ---- Alerts --------------------------------------------------------------------------
-void alert_text(alert_t kind, const snapshot_t *s, const char *top, float cores, char title[64], char text[128]) {
-    char a[FMT_CAP], b[FMT_CAP];
-    switch (kind) {
-    case A_CPU:
-        strlcpy(title, "The CPU has been busy for 5 minutes", 64);
-        if (top[0]) snprintf(text, 128, "%s is using %.1f of %d cores.", top, (double)cores, s->cores);
-        else strlcpy(text, "Click to see which apps use it.", 128);
-        break;
-    case A_MEMORY:
-        strlcpy(title, "Memory is running out", 64);
-        strlcpy(text, "Apps may slow down. Click to see which ones use the most.", 128);
-        break;
-    case A_DISK:
-        fmt_bytes(a, (double)(s->disk_free + s->disk_purgeable));
-        strlcpy(title, "The startup disk is almost full", 64);
-        snprintf(text, 128, "%s left.", a);
-        break;
-    case A_BATTERY:
-        fmt_percent(a, s->battery);
-        snprintf(title, 64, "Battery at %s", a);
-        if (s->battery_minutes > 0) fmt_duration(b, s->battery_minutes * 60);
-        snprintf(text, 128, s->battery_minutes > 0 ? "About %s left." : "Time to plug in.", b);
-        break;
-    default:
-        strlcpy(title, "Your Mac is running hot", 64);
-        strlcpy(text, "macOS is slowing it down until it has cooled off.", 128);
-    }
-}
-
 static void watch(unsigned done, double now, double unix_now) {
     const snapshot_t *s = &g_latest;
     double free = s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / (double)s->disk_total : 1;

@@ -40,4 +40,3 @@ void engine_conditions(int low_power_mode, int heat);
 double engine_step(double now, double unix_now);  // does what is due; returns the seconds until more is
 void engine_plan(const config_t *c, int visible, int page, int low_power, uint16_t period[SRC_COUNT]);
 int engine_gpu_may_rest(int idle, int period, double since_read);  // idle: readings in a row without any load
-void alert_text(alert_t kind, const snapshot_t *s, const char *top, float cores, char title[64], char text[128]);
