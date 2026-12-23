@@ -530,9 +530,15 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
             if (s->battery_health > 0) fmt_percent(FACT("Health", 0), s->battery_health);
             if (s->battery_cycles > 0) snprintf(FACT("Cycles", 0), FACT_CAP, "%d", s->battery_cycles);
         }
-        if (s->fans && s->fan_rpm[0] + s->fan_rpm[1] < 1) strlcpy(FACT(s->fans > 1 ? "Fans" : "Fan", 0), "Off", FACT_CAP);
-        else if (s->fans == 1) snprintf(FACT("Fan", 0), FACT_CAP, "%.0f rpm", (double)s->fan_rpm[0]);
-        else if (s->fans > 1) snprintf(FACT("Fans", 0), FACT_CAP, "%.0f, %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_rpm[1]);
+        if (s->fans) {
+            char *fans = FACT(s->fans > 1 ? "Fans" : "Fan", 0);
+            float low = s->fan_rpm[0], high = low;
+            for (int i = 1; i < s->fans; i++) low = fminf(low, s->fan_rpm[i]), high = fmaxf(high, s->fan_rpm[i]);
+            if (high < 1) strlcpy(fans, "Off", FACT_CAP);
+            else if (s->fans == 1) snprintf(fans, FACT_CAP, "%.0f rpm", (double)high);
+            else if (s->fans == 2) snprintf(fans, FACT_CAP, "%.0f, %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_rpm[1]);
+            else snprintf(fans, FACT_CAP, "%.0f to %.0f rpm", (double)low, (double)high);  // no room for each
+        }
         break;
     }
 #undef FACT

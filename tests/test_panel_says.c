@@ -674,6 +674,10 @@ static void facts_follow_the_state(void) {
     s->fan_rpm[0] = s->fan_rpm[1] = 0;
     show(M_POWER);
     CHECK_STR(fact("Fans"), "Off");
+    s->fans = 4, s->fan_rpm[2] = 1210, s->fan_rpm[3] = 900;  // the first two are off, the others are not
+    show(M_POWER);
+    CHECK_STR(fact("Fans"), "0 to 1210 rpm");
+    s->fan_rpm[2] = s->fan_rpm[3] = 0;
     s->fans = 1, s->fan_rpm[0] = 2000;
     show(M_POWER);
     CHECK_STR(fact("Fan"), "2000 rpm");
@@ -863,7 +867,7 @@ static void the_largest_numbers_fit(void) {
     s->net_in = s->net_out = s->disk_read = s->disk_write = 999e9;
     s->mem_total = s->mem_used = 1536ull << 30, s->mem_app = s->mem_cached = 1000ull << 30;
     s->disk_total = 16000000000000, s->disk_free = 0;
-    s->watts = 412, s->fan_rpm[0] = s->fan_rpm[1] = 12000, s->battery_cycles = 10000;
+    s->watts = 412, s->fans = MAX_FANS, s->fan_rpm[0] = s->fan_rpm[1] = s->fan_rpm[2] = s->fan_rpm[3] = 12000, s->battery_cycles = 10000;
     s->accessories = MAX_ACCESSORIES;
     for (int i = 0; i < MAX_ACCESSORIES; i++) memset(s->accessory[i].name, 'W', sizeof s->accessory[i].name - 1);
     strcpy(s->address, "255.255.255.255");
