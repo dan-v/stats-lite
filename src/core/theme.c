@@ -30,9 +30,7 @@ const theme_t *theme(int look) {
     s->ink |= 0xff000000;
     s->ink2 = with_alpha(s->ink, 0.85f);
     s->ink3 = with_alpha(s->ink, 0.7f);
-    s->line = s->track = with_alpha(s->ink, 0.4f);
-    s->card = with_alpha(s->ink, 0.12f);
-    s->hover = with_alpha(s->ink, 0.2f);
+    s->line = with_alpha(s->ink, 0.4f);  // what is behind the graphs stays as it is: a stronger one comes closer to their colors
     s->active = with_alpha(s->ink, 0.28f);
     return s;
 }

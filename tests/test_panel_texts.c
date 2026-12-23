@@ -99,6 +99,7 @@ static void set_now(float v) {
 }
 
 static void the_number_stays_inside(void) {
+    float most_off = 0;
     for (int wide = 0; wide < 2; wide++) {
         fill(wide ? 1 : 0.001f);
         set_now(wide ? 1 : 0.001f);
@@ -112,13 +113,16 @@ static void the_number_stays_inside(void) {
                     nothing_overlaps();
                     const note_t *n = hero();
                     float x = PLOT_X + ((float)i + 0.5f) / g_canvas.scale;
-                    CHECK(x >= n->x - 1 && x <= n->x + n->w + 1);  // it stands on the stem
                     int right = n->x + n->w / 2 > x;
-                    CHECK(right <= before || page == M_NETWORK || page == M_DISK);  // changes sides once
+                    float off = right ? n->x - x : x - n->x - n->w;  // it stands on the stem
+                    if (page == M_NETWORK || page == M_DISK) most_off = fmaxf(most_off, fabsf(off));
+                    else CHECK(fabsf(off) <= 1);
+                    CHECK(right <= before);  // changes sides once
                     before = right;
                 }
             }
     }
+    CHECK(most_off <= 14);  // two wide rates and their words need nearly the whole width
 }
 
 static void the_dot_is_as_high_as_the_number_says(void) {
@@ -166,8 +170,8 @@ static void every_page_says_what_it_should(void) {
         [M_CPU] = {"39%", "now", "5.5 of 14 cores busy", "Uptime", "10 Performance, 39%", "100% = one core", "Xcode", "284%"},
         [M_GPU] = {"12%", "now", "1.9 GB of memory in use", "Average", "Peak", "of the GPU", "WindowServer", "5.2%"},
         [M_MEMORY] = {"63%", "now", "22.6 GB of 36.0 GB used", "Compressed", "4.8 GB", "in memory", "Safari", "3.4 GB"},
-        [M_NETWORK] = {"1.2 MB/s", "84 KB/s", "out, in", "Wi-Fi", "Received today", "in", "1.1 MB/s", "52 KB/s"},
-        [M_DISK] = {"6.4 MB/s", "2.1 MB/s", "write, read", "78% used, 219 GB free", "Capacity", "write", "2.9 MB/s", "1.4 MB/s"},
+        [M_NETWORK] = {"1.2 MB/s", "84 KB/s", "in", "Wi-Fi", "Received today", "in", "1.1 MB/s", "52 KB/s"},
+        [M_DISK] = {"6.4 MB/s", "2.1 MB/s", "read", "78% used, 219 GB free", "Capacity", "write", "2.9 MB/s", "1.4 MB/s"},
         [M_POWER] = {"18.3 W", "now", "Used by the whole Mac", "Cycles", "Magic Trackpad", "CPU power", "Xcode", "4.1 W"},
     };
     demo_snapshot(&g_state.snapshot);

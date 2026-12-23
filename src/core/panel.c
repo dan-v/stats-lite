@@ -161,7 +161,7 @@ static color_t tile_color(const draw_t *d, metric_t m) {
 }
 
 static color_t tile_ground(const draw_t *d, int i) {
-    if (d->v->page == i) return d->v->look & LOOK_CONTRAST ? d->t->active : d->t->card;
+    if (d->v->page == i) return d->t->card;
     return d->v->hover == R_TILE && d->v->hover_index == i ? d->t->hover : d->t->card;
 }
 
@@ -206,7 +206,7 @@ static void draw_tile(draw_t *d, int i) {  // the card
     if (d->v->page == i) {
         float in = focused(d, R_TILE, i) ? 2 : 0;  // the keyboard's ring goes around it
         gfx_ring(d->c, x + in, y + in, TILE_W - 2 * in, TILE_H - 2 * in, 8 - in, d->v->look & LOOK_CONTRAST ? 2 : 1.5f, d->t->metric[m]);
-    }
+    } else if (d->v->look & LOOK_CONTRAST) gfx_ring(d->c, x, y, TILE_W, TILE_H, 8, 1, d->t->line);
     mark_focused(d, R_TILE, i, x, y, TILE_W, TILE_H, 8);
     if (!metric_has_graph(m)) draw_gauge(d, x + 8, y + 30, TILE_W - 16, 6, metric_fraction(m, s), tile_color(d, m));
 }
@@ -342,10 +342,10 @@ static void draw_chart(draw_t *d, int unused) {
     for (int i = 0; i < k->series; i++) {
         float v = k->value[i], rise = isnan(v) ? 0 : d->chart_h * fminf(v / top, 1);
         float y = base - roundf(rise * d->c->scale) / d->c->scale;  // whole pixels: less than that is no reason to draw again
-        if (!i) gfx_fill(d->c, x - 0.75f, CHART_AT, 1.5f, y - CHART_AT, isnan(v) ? d->t->ink3 : color);
+        if (!i) gfx_fill(d->c, x - 0.5f, CHART_AT, 1, y - CHART_AT, d->t->ink3);
         if (isnan(v)) continue;
         gfx_round(d->c, x - 3.5f, y - 3.5f, 7, 7, 3.5f, d->t->ink | 0xff000000);
-        gfx_round(d->c, x - 2.5f, y - 2.5f, 5, 5, 2.5f, i ? 0xff808080 : color);
+        gfx_round(d->c, x - 2.5f, y - 2.5f, 5, 5, 2.5f, i ? d->v->look & LOOK_DARK ? 0xffb0b0b2 : 0xff616163 : color);
     }
 }
 
@@ -406,40 +406,45 @@ static void draw_title(draw_t *d, const char *sentence) {
     }
 }
 
+// How far two things side by side have to move to be inside the panel.
+static float into_panel(float a, float a_width, float b, float b_width) {
+    float from = b_width > 0 ? fminf(a, b) : a, to = b_width > 0 ? fmaxf(a + a_width, b + b_width) : a + a_width;
+    return from < PAD ? PAD - from : fminf(PAD + CONTENT - to, 0);
+}
+
 // The number stands on the point of the chart it is about: now, or what is under the mouse.
 // Beside it, on the side with more room, a note: "now", or what the second series has there.
 static void draw_hero(draw_t *d, int unused) {
-    static const char *const kWord[M_COUNT][2][2] = {  // around the second value, if the note is right of the number, and left of it
-        [M_NETWORK] = {{"in,", "out"}, {"", "out, in"}}, [M_DISK] = {{"read,", "write"}, {"", "write, read"}},
-    };
+    static const char *const kWord[M_COUNT][2] = {[M_NETWORK] = {"in", "out"}, [M_DISK] = {"read", "write"}};
     const chart_t *k = d->chart;
     metric_t m = (metric_t)d->v->page;
-    int none = isnan(k->value[0]), two = k->series > 1 && !none, left = k->at >= k->n / 2;  // left: that is where the note is
-    float scale = d->c->scale, x = PLOT_X + ((float)k->at + 0.5f) / scale, dot = 0, second = 0;
+    int none = isnan(k->value[0]), two = k->series > 1 && !none, left = k->at >= k->n / 2;  // left: of the stem is where the number is
+    float scale = d->c->scale, x = PLOT_X + ((float)k->at + 0.5f) / scale;
     char value[FMT_CAP], other[FMT_CAP] = "--", said[96];
-    const char *before = two ? kWord[m][left][0] : none || k->cursor >= 0 ? "" : "now", *after = two ? kWord[m][left][1] : "";
+    const char *word = two ? kWord[m][0] : none || k->cursor >= 0 ? "" : "now";
     if (none) strlcpy(value, k->cursor < 0 ? "--" : "No data", sizeof value);
     else hero_text(m, k->value[0], value);
     if (two && !isnan(k->value[1])) hero_text(m, k->value[1], other);
     sentence(d, k, said, sizeof said);
     draw_title(d, said);
 
-    float w = gfx_number_width(F_HERO, scale, value), note = before[0] ? gfx_text_width(F_BODY, scale, before) : 0;
+    // The number and its word keep together. The second value goes beyond them, or across the
+    // stem if there is more room.
+    float w = gfx_number_width(F_HERO, scale, value), own = w + (word[0] ? 7 + gfx_text_width(F_BODY, scale, word) : 0);
+    float name = two ? 11 + gfx_text_width(F_BODY, scale, kWord[m][1]) + 4 : 0, second = two ? name + gfx_number_width(F_BODY, scale, other) : 0;
+    float beyond = left ? x - own - 10 - second : x + own + 10, across = left ? x + 7 : x - 7 - second;
+    float shift = into_panel(left ? x - own : x, own, beyond, second), shift_across = into_panel(left ? x - own : x, own, across, second);
+    if (fabsf(shift_across) < fabsf(shift)) shift = shift_across, beyond = across;
+    x += shift;
+    number(d, F_HERO, left ? x - w : x, HERO_BASELINE, ALIGN_LEFT, value, d->t->ink);
+    if (word[0]) text(d, F_BODY, left ? x - own : x + w + 7, HERO_BASELINE, ALIGN_LEFT, 0, word, d->t->ink2);
     if (two) {
-        dot = note + (note > 0 ? 5 : 0);
-        second = dot + 11 + gfx_number_width(F_BODY, scale, other) + 4;
-        note = second + gfx_text_width(F_BODY, scale, after);
-    }
-    float block = w + (note > 0 ? 7 + note : 0), start = fmaxf(PAD, fminf(left ? x - block : x, PAD + CONTENT - block));
-    number(d, F_HERO, left ? start + block - w : start, HERO_BASELINE, ALIGN_LEFT, value, d->t->ink);
-    x = left ? start : start + w + 7;
-    if (before[0]) text(d, F_BODY, x, HERO_BASELINE, ALIGN_LEFT, 0, before, d->t->ink2);
-    if (two) {
-        gfx_round(d->c, x + dot, HERO_BASELINE - 7.5f, 7, 7, 3.5f, d->t->ink2);
-        number(d, F_BODY, x + dot + 11, HERO_BASELINE, ALIGN_LEFT, other, d->t->ink2);
-        text(d, F_BODY, x + second, HERO_BASELINE, ALIGN_LEFT, 0, after, d->t->ink2);
-        snprintf(g_chart, sizeof g_chart, "%s %s %s %s, %s", value, kWord[m][0][0], other, kWord[m][0][1], said);
-    } else snprintf(g_chart, sizeof g_chart, before[0] ? "%s, %s, %s" : "%s, %.0s%s", value, before, said);
+        x = beyond + shift;
+        gfx_round(d->c, x, HERO_BASELINE - 7.5f, 7, 7, 3.5f, d->t->ink2);
+        text(d, F_BODY, x + 11, HERO_BASELINE, ALIGN_LEFT, 0, kWord[m][1], d->t->ink2);
+        number(d, F_BODY, x + name, HERO_BASELINE, ALIGN_LEFT, other, d->t->ink2);
+        snprintf(g_chart, sizeof g_chart, "%s %s, %s %s, %s", value, word, other, kWord[m][1], said);
+    } else snprintf(g_chart, sizeof g_chart, word[0] ? "%s, %s, %s" : "%s, %.0s%s", value, word, said);
 }
 
 // ---- Facts ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ A menu bar system monitor for Apple silicon Macs that costs next to nothing to r
   <img src="docs/panel-light.png" width="1000" alt="The panel on its CPU, memory and network pages">
 </picture>
 
-<sub>Pictures drawn by the app's own code from invented data.</sub>
+<sub>On the Network page the pointer is on the graph, so the number shows that moment. Pictures drawn by the app's own code from invented data.</sub>
 
 ## Use
 
