@@ -1,8 +1,11 @@
 #include "history.h"
 
 #include <fcntl.h>
+#include <limits.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
@@ -13,7 +16,8 @@
 
 // ---- The file ----------------------------------------------------------------------
 #define MAGIC 0x53544c48u  // "STLH"
-#define VERSION 1
+#define VERSION 2      // 1 had no `seconds`; the rest is the same
+#define MAX_SECONDS 255
 
 typedef _Float16 half_t;
 
@@ -27,7 +31,11 @@ typedef struct {
 typedef struct {
     uint32_t magic, version, series, minutes;
     slot_t slot[HISTORY_MINUTES];
+    // How long each average was measured. More than 60 when a slow reading reaches back into
+    // the minute before. 0: not known (version 1), counts as a whole minute.
+    uint8_t seconds[HISTORY_MINUTES][H_COUNT];
 } file_t;
+#define V1_SIZE offsetof(file_t, seconds)
 
 // Half floats reach 65504, so rates are stored in MB/s.
 static const float kUnit[H_COUNT] = {[H_CPU] = 1,         [H_CPU_SYSTEM] = 1,   [H_GPU] = 1,          [H_MEMORY] = 1,
@@ -37,12 +45,45 @@ static const float kUnit[H_COUNT] = {[H_CPU] = 1,         [H_CPU_SYSTEM] = 1,   
 static file_t *g_file;
 static int g_fd = -1;
 
+// Writes a complete new file beside the old one, then puts it in its place, so that there is
+// a good one at any time. Returns the new file, locked, or -1: nothing has changed.
+static int replace_file(const char *path, const file_t *f) {
+    char beside[PATH_MAX];
+    if (snprintf(beside, sizeof beside, "%s.new", path) >= (int)sizeof beside) return -1;
+    int fd = open(beside, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return -1;
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0 && write(fd, f, sizeof *f) == sizeof *f &&
+        (fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0) && rename(beside, path) == 0) return fd;
+    unlink(beside);
+    close(fd);
+    return -1;
+}
+
+// A version 1 file is replaced by its copy in the new format. If that fails the copy is only
+// kept in memory (g_fd is -1); the file stays as it is, and the next start tries again.
 static file_t *map_file(const char *path) {
+    static const uint32_t v1[] = {MAGIC, 1, H_COUNT, HISTORY_MINUTES};
+    uint32_t head[4];
+    struct stat st, named;
     g_fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (g_fd < 0) return NULL;
-    struct stat st;
-    if (flock(g_fd, LOCK_EX | LOCK_NB) == 0 && fstat(g_fd, &st) == 0 &&
-        (st.st_size == sizeof(file_t) || ftruncate(g_fd, sizeof(file_t)) == 0)) {
+    // By the time we have the lock, another copy may have put a new file in this one's place.
+    int ours = flock(g_fd, LOCK_EX | LOCK_NB) == 0 && fstat(g_fd, &st) == 0 && stat(path, &named) == 0 && st.st_ino == named.st_ino;
+    if (ours && pread(g_fd, head, sizeof head, 0) == sizeof head && !memcmp(head, v1, sizeof v1)) {
+        file_t *f = calloc(1, sizeof *f);
+        ssize_t size = MIN(st.st_size, (off_t)V1_SIZE);
+        int fd = -1;
+        if (f && pread(g_fd, f, (size_t)size, 0) == size) {
+            f->version = VERSION;
+            fd = replace_file(path, f);
+        }
+        close(g_fd);
+        g_fd = fd;
+        if (fd < 0) return f;
+        free(f);
+        st.st_size = sizeof(file_t);
+    }
+    if (ours && (st.st_size == sizeof(file_t) || ftruncate(g_fd, sizeof(file_t)) == 0)) {
         void *p = mmap(NULL, sizeof(file_t), PROT_READ | PROT_WRITE, MAP_SHARED, g_fd, 0);
         if (p != MAP_FAILED) return p;
     }
@@ -82,20 +123,42 @@ static slot_t *slot_for(uint32_t minute) {  // the minute's slot, started over i
     slot_t *s = &g_file->slot[minute % HISTORY_MINUTES];
     if (s->minute != minute) {
         memset(s, 0, sizeof *s);
+        memset(g_file->seconds[minute % HISTORY_MINUTES], 0, H_COUNT);
         for (int i = 0; i < H_COUNT; i++) s->avg[i] = s->peak[i] = (half_t)NAN;
         s->minute = minute;
     }
     return s;
 }
 
+// Average, peak and measured seconds of a minute: what is stored, and for the minute in progress
+// what came since. Both exist when the app was started again within a minute.
+static float minute_at(series_t s, int64_t minute, float *peak, float *seconds) {
+    float avg = NAN;
+    *peak = NAN;
+    *seconds = 0;
+    const slot_t *m = minute > 0 && g_file ? &g_file->slot[minute % HISTORY_MINUTES] : NULL;
+    if (m && m->minute == minute && !isnan((float)m->avg[s])) {
+        int known = g_file->seconds[minute % HISTORY_MINUTES][s];
+        avg = (float)m->avg[s] * kUnit[s];
+        *peak = (float)m->peak[s] * kUnit[s];
+        *seconds = known ? (float)known : 60;
+    }
+    if (minute != g_minute || g_part[s].weight <= 0) return avg;
+    double sum = g_part[s].sum + (*seconds > 0 ? (double)avg * *seconds : 0), weight = g_part[s].weight + *seconds;
+    *peak = fmaxf(*peak, g_part[s].peak);
+    *seconds = (float)weight;
+    return (float)(sum / weight);
+}
+
 static void finish_minute(void) {
     g_version++;
-    slot_t *s = NULL;
     for (int i = 0; i < H_COUNT; i++) {
         if (g_part[i].weight <= 0) continue;
-        if (!s) s = slot_for(g_minute);
-        s->avg[i] = (half_t)(g_part[i].sum / g_part[i].weight / kUnit[i]);
-        s->peak[i] = (half_t)(g_part[i].peak / kUnit[i]);
+        float peak, seconds, avg = minute_at((series_t)i, g_minute, &peak, &seconds);
+        slot_t *s = slot_for(g_minute);
+        s->avg[i] = (half_t)(avg / kUnit[i]);
+        s->peak[i] = (half_t)(peak / kUnit[i]);
+        g_file->seconds[g_minute % HISTORY_MINUTES][i] = (uint8_t)MAX(1, MIN(lroundf(seconds), MAX_SECONDS));
     }
     memset(g_part, 0, sizeof g_part);
 }
@@ -125,7 +188,7 @@ void history_add(series_t s, double now, double unix_now, double span, float v) 
         finish_minute();
         g_minute = minute;
     }
-    double weight = MAX(MIN(span, 60), 0.001);
+    double weight = MAX(MIN(span, MAX_SECONDS), 0.001);
     g_part[s].peak = g_part[s].weight > 0 ? MAX(g_part[s].peak, v) : v;
     g_part[s].sum += v * weight;
     g_part[s].weight += weight;
@@ -134,19 +197,6 @@ void history_add(series_t s, double now, double unix_now, double span, float v) 
 // ---- Reading -------------------------------------------------------------------------
 static float live_at(series_t s, int64_t second) {
     return second < 0 || second >= g_live[s].end || second < g_live[s].end - LIVE_SECONDS ? NAN : g_live[s].bin[second % LIVE_SECONDS];
-}
-
-static float minute_at(series_t s, int64_t minute, float *peak) {
-    *peak = NAN;
-    if (minute == g_minute && g_part[s].weight > 0) {
-        *peak = g_part[s].peak;
-        return (float)(g_part[s].sum / g_part[s].weight);
-    }
-    if (minute <= 0 || !g_file) return NAN;
-    const slot_t *m = &g_file->slot[minute % HISTORY_MINUTES];
-    if (m->minute != minute) return NAN;
-    *peak = (float)m->peak[s] * kUnit[s];
-    return (float)m->avg[s] * kUnit[s];
 }
 
 // Between two values that sit in the middle of their second or minute.
@@ -221,20 +271,20 @@ static void minutes_from(series_t s, double unix_now, int minutes, float *avg, f
         if (width < 1) {
             double at = (i + 0.5) * width - 0.5;
             int64_t k = (int64_t)floor(at);
-            float pa, pb, a = minute_at(s, start + MAX(k, 0), &pa), b = minute_at(s, MIN(start + k + 1, end - 1), &pb);
+            float pa, pb, w, a = minute_at(s, start + MAX(k, 0), &pa, &w), b = minute_at(s, MIN(start + k + 1, end - 1), &pb, &w);
             avg[i] = between(a, b, (float)(at - (double)k));
             peak[i] = between(pa, pb, (float)(at - (double)k));
             continue;
         }
-        float sum = 0, high = NAN, p;
-        int count = 0;
+        float sum = 0, seconds = 0, high = NAN, p, w;
         for (int64_t k = start + (int64_t)(i * width); k < start + (int64_t)((i + 1) * width); k++) {
-            float v = minute_at(s, k, &p);
+            float v = minute_at(s, k, &p, &w);
             if (isnan(v)) continue;
-            sum += v;
-            high = count++ ? MAX(high, p) : p;
+            sum += v * w;
+            high = seconds > 0 ? MAX(high, p) : p;
+            seconds += w;
         }
-        avg[i] = count ? sum / (float)count : NAN;
+        avg[i] = seconds > 0 ? sum / seconds : NAN;
         peak[i] = high;
     }
 }
@@ -258,14 +308,14 @@ double history_total(series_t s, double from_unix, double to_unix) {
     if (known[s].from != from || known[s].to != to || known[s].minute != g_minute || known[s].version != g_version) {
         double sum = 0;
         for (int64_t k = from; k <= to; k++) {
-            float peak, v = k == g_minute ? NAN : minute_at(s, k, &peak);
-            if (!isnan(v)) sum += v * 60;
+            float peak, seconds, v = k == g_minute ? NAN : minute_at(s, k, &peak, &seconds);
+            if (!isnan(v)) sum += (double)v * seconds;
         }
         known[s].from = from, known[s].to = to, known[s].minute = g_minute, known[s].version = g_version;
         known[s].sum = sum;
     }
-    float peak, v = g_minute >= from && g_minute <= to ? minute_at(s, g_minute, &peak) : NAN;
-    return known[s].sum + (isnan(v) ? 0 : v * g_part[s].weight);
+    float peak, seconds, v = g_minute >= from && g_minute <= to ? minute_at(s, g_minute, &peak, &seconds) : NAN;
+    return known[s].sum + (isnan(v) ? 0 : (double)v * seconds);
 }
 
 // ---- Who did it ------------------------------------------------------------------------

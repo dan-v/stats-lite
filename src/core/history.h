@@ -1,6 +1,6 @@
 // history: what the graphs show. Every series is kept twice:
 //   live     one value per second for the last few minutes, in memory
-//   minutes  average and peak of every minute for a week, in a memory-mapped file
+//   minutes  average, peak and measured seconds of every minute for a week, in a memory-mapped file
 // Finishing a minute is one small store into the mapping; the kernel writes the page to
 // disk when it suits it, and pages nobody looks at take no memory.
 #pragma once
@@ -15,6 +15,7 @@ typedef enum {
 #define HISTORY_MINUTES (7 * 24 * 60)
 
 // NULL, or a file that cannot be used or belongs to another running copy: memory only.
+// A file of the version before is converted; until that works it is read but not changed.
 void history_open(const char *path);
 void history_close(void);
 
@@ -34,7 +35,7 @@ void history_minutes(series_t s, double unix_now, int minutes, float *avg, float
 typedef struct { long long minute; unsigned version; int series, minutes, n; } history_stamp_t;
 void history_minutes_again(series_t s, double unix_now, int minutes, float *avg, float *peak, int n, history_stamp_t *stamp);
 
-// Average times duration over whole minutes, e.g. bytes from bytes per second.
+// Average times measured seconds over whole minutes, e.g. bytes from bytes per second.
 double history_total(series_t s, double from_unix, double to_unix);
 
 // The app that used the most CPU in a minute, and how many cores it kept busy.
