@@ -684,11 +684,7 @@ static void draw_row(draw_t *d, int i) {
     if (hover) gfx_card(d->c, PAD, y + 0.5f, CONTENT, ROW_H - 1, 5, d->t->card);
     float w = CONTENT * (a->value + a->second) / largest;
     if (w >= 2) gfx_round(d->c, PAD, y + 0.5f, w, ROW_H - 1, fminf(5, w / 2), with_alpha(d->t->metric[page], 0.2f));
-    float end = PAD + 12 + text(d, F_BODY, PAD + 6, y + 14, ALIGN_LEFT, CONTENT - (two ? 2 : 1) * column - 12, a->name, d->t->ink);
-    if ((hover || focused(d, R_APP, a->pid)) && a->processes > 1 && end < 130) {
-        snprintf(second, sizeof second, "%d processes", a->processes);
-        number(d, F_CAPTION, end, y + 14, ALIGN_LEFT, second, d->t->ink3);
-    }
+    text(d, F_BODY, PAD + 6, y + 14, ALIGN_LEFT, CONTENT - (two ? 2 : 1) * column - 12, a->name, d->t->ink);
     app_values(page, a, first, second);
     number(d, F_BODY, two ? right - column : right, y + 14, ALIGN_RIGHT, first, d->t->ink);
     if (two) number(d, F_BODY, right, y + 14, ALIGN_RIGHT, second, d->t->ink);
