@@ -139,15 +139,17 @@ int power_watts(snapshot_t *s) {
 
 int power_fans(snapshot_t *s) {
     static sensor_t fan[MAX_FANS];
+    static float most[MAX_FANS];
     static int n = -1;
     if (n < 0) {
         for (n = 0; n < MAX_FANS; n++) {
             fan[n] = smc_find((char[]){'F', (char)('0' + n), 'A', 'c', 0});
             if (!fan[n].key) break;
+            most[n] = smc_read(smc_find((char[]){'F', (char)('0' + n), 'M', 'x', 0}));
         }
     }
     s->fans = n;
-    for (int i = 0; i < n; i++) s->fan_rpm[i] = smc_read(fan[i]);
+    for (int i = 0; i < n; i++) s->fan_rpm[i] = smc_read(fan[i]), s->fan_max[i] = most[i];
     return n > 0;
 }
 

@@ -531,11 +531,15 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
             if (s->battery_cycles > 0) snprintf(FACT("Cycles", 0), FACT_CAP, "%d", s->battery_cycles);
         }
         if (s->fans) {
+            int alone = n % 2 == 0;  // then it has the whole row
             char *fans = FACT(s->fans > 1 ? "Fans" : "Fan", 0);
             float low = s->fan_rpm[0], high = low;
             for (int i = 1; i < s->fans; i++) low = fminf(low, s->fan_rpm[i]), high = fmaxf(high, s->fan_rpm[i]);
             if (high < 1) strlcpy(fans, "Off", FACT_CAP);
+            else if (alone && s->fans == 1 && s->fan_max[0] > 0) snprintf(fans, FACT_CAP, "%.0f of %.0f rpm", (double)high, (double)s->fan_max[0]);
             else if (s->fans == 1) snprintf(fans, FACT_CAP, "%.0f rpm", (double)high);
+            else if (alone && s->fans == 2 && s->fan_max[0] > 0 && s->fan_max[1] > 0)
+                snprintf(fans, FACT_CAP, "%.0f of %.0f, %.0f of %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_max[0], (double)s->fan_rpm[1], (double)s->fan_max[1]);
             else if (s->fans == 2) snprintf(fans, FACT_CAP, "%.0f, %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_rpm[1]);
             else snprintf(fans, FACT_CAP, "%.0f to %.0f rpm", (double)low, (double)high);  // no room for each
         }
@@ -548,9 +552,10 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
 static void draw_facts(draw_t *d, int unused) {
     const fact_t *f = d->fact;
     int n = d->facts;
-    float w = (CONTENT - 16) / 2;
     for (int i = 0; i < n; i++) {
+        float w = (CONTENT - 16) / 2;
         float x = PAD + (float)(i % 2) * (w + 16), y = d->facts_top + 13 + FACT_H * (float)(i / 2), indent = 0;
+        if (i == n - 1 && i % 2 == 0 && gfx_number_width(F_BODY, d->c->scale, f[i].value) > w / 2) w = CONTENT;  // the row is its own
         if (f[i].key) gfx_round(d->c, x, y - 7, 7, 7, 2, f[i].key), indent = 11;
         float room = w - indent - text(d, F_BODY, x + indent, y, ALIGN_LEFT, 0, f[i].label, d->t->ink2) - 8;
         if (is_ascii(f[i].value) && gfx_number_width(F_BODY, d->c->scale, f[i].value) <= room) number(d, F_BODY, x + w, y, ALIGN_RIGHT, f[i].value, d->t->ink);

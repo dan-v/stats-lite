@@ -42,7 +42,7 @@ typedef struct {
     float watts;               // whole system
     float cpu_temp, gpu_temp;  // degrees Celsius
     int fans;
-    float fan_rpm[MAX_FANS];
+    float fan_rpm[MAX_FANS], fan_max[MAX_FANS];  // max 0: unknown
 
     // Battery
     int has_battery, charging, plugged_in;

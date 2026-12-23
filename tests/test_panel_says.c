@@ -300,7 +300,7 @@ static const snapshot_t kMac = {
     .mem_cached = 5ull << 30, .swap_used = 1536ull << 20, .mem_pressure = 1,
     .online = 1, .net_in = 1.24e6, .net_out = 84e3, .interface = "en0", .network = "Wi-Fi", .address = "192.168.1.20",
     .disk_total = 1000000000000, .disk_free = 300000000000, .disk_read = 6.4e6, .disk_write = 2.1e6,
-    .watts = 18.3f, .cpu_temp = 62, .gpu_temp = 54, .fans = 2, .fan_rpm = {1350, 1455},
+    .watts = 18.3f, .cpu_temp = 62, .gpu_temp = 54, .fans = 2, .fan_rpm = {1350, 1455}, .fan_max = {4296, 4744},
     .has_battery = 1, .battery = 0.83f, .battery_minutes = 312, .battery_health = 0.94f, .battery_cycles = 214,
     .accessories = 2, .accessory = {{"Trackpad", 0.76f}, {"Mouse", 0.15f}},
 };
@@ -638,6 +638,9 @@ static void every_fact_has_its_value(void) {
     CHECK_STR(fact("Source"), "Battery");
     CHECK_STR(fact("Health"), "94%");
     CHECK_STR(fact("Cycles"), "214");
+    CHECK_STR(fact("Fans"), "1350 of 4296, 1455 of 4744 rpm");
+    g_state.snapshot.battery_cycles = 0;  // now it shares a row
+    show(M_POWER);
     CHECK_STR(fact("Fans"), "1350, 1455 rpm");
 
     g_state.config.fahrenheit = 1;
@@ -679,6 +682,9 @@ static void facts_follow_the_state(void) {
     CHECK_STR(fact("Fans"), "0 to 1210 rpm");
     s->fan_rpm[2] = s->fan_rpm[3] = 0;
     s->fans = 1, s->fan_rpm[0] = 2000;
+    show(M_POWER);
+    CHECK_STR(fact("Fan"), "2000 of 4296 rpm");
+    s->fan_max[0] = 0;
     show(M_POWER);
     CHECK_STR(fact("Fan"), "2000 rpm");
     s->network[0] = 0;

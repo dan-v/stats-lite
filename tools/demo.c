@@ -15,7 +15,7 @@ void demo_snapshot(snapshot_t *s) {
         .mem_compressed = 4900ull << 20, .mem_cached = 9800ull << 20, .swap_used = 1200ull << 20, .mem_pressure = 1,
         .online = 1, .net_in = 1.24e6, .net_out = 84e3, .interface = "en0", .network = "Wi-Fi", .address = "192.168.1.20",
         .disk_total = 994662584320, .disk_free = 218700000000, .disk_purgeable = 31400000000, .disk_read = 6.4e6, .disk_write = 2.1e6,
-        .watts = 18.3f, .cpu_temp = 62, .gpu_temp = 54, .fans = 2, .fan_rpm = {1350, 1455},
+        .watts = 18.3f, .cpu_temp = 62, .gpu_temp = 54, .fans = 2, .fan_rpm = {1350, 1455}, .fan_max = {4296, 4744},
         .has_battery = 1, .battery = 0.82f, .battery_minutes = 312, .battery_health = 0.94f, .battery_cycles = 214,
         .accessories = 2, .accessory = {{"Magic Trackpad", 0.76f}, {"AirPods Pro", 0.45f}},
     };
