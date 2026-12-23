@@ -14,7 +14,6 @@ typedef struct {
     float value;    // cores; share of the GPU; bytes; bytes/s received; bytes/s read; watts
     float second;   // bytes/s sent; bytes/s written
     pid_t pid;      // the app itself, or its process that uses the most
-    int processes;
     int own;        // runs as this user, who may quit it
 } app_t;
 

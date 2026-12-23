@@ -231,7 +231,7 @@ static int rank(app_t *out, int max) {
         memmove(&out[at + 1], &out[at], (size_t)(n - 1 - at) * sizeof *out);
         memmove(&name[at + 1], &name[at], (size_t)(n - 1 - at) * sizeof *name);
         name[at] = i;
-        out[at] = (app_t){.value = g->value, .second = g->second, .pid = g->pid, .processes = g->processes, .own = g->own};
+        out[at] = (app_t){.value = g->value, .second = g->second, .pid = g->pid, .own = g->own};
         memcpy(out[at].name, g_name[i], APP_NAME);
     }
     for (int i = 0; i < n; i++)
@@ -311,7 +311,7 @@ int apps_busiest(double now, float busy, char *name, size_t cap, float *cores) {
     for (process_t *p = g_process; p < g_process + g_count; p++) p->used = p->children = p->late = 0;
     g_round++;
     g_since = now;
-    if (!known || !top.processes) return 0;
+    if (!known || top.value <= 0) return 0;
     strlcpy(name, top.name, cap);
     *cores = top.value / dt;
     return 1;

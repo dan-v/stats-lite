@@ -73,20 +73,20 @@ void demo_history(void) {
 }
 
 int demo_apps(usage_t by, app_t *out, int max) {
-    static const struct { const char *name; float cpu, gpu, memory, in, out, read, written, watts; int processes, own; } app[] = {
-        {"Xcode", 2.84f, 0.012f, 5.2e9f, 0, 0, 2.9e6f, 1.4e6f, 4.1f, 14, 1},
-        {"Safari", 0.91f, 0.031f, 3.7e9f, 1.1e6f, 5.2e4f, 1.1e6f, 2.4e5f, 1.6f, 23, 1},
-        {"WindowServer", 0.34f, 0.052f, 8.1e8f, 0, 0, 0, 0, 0.7f, 1, 0},
-        {"Docker", 0.29f, 0, 2.9e9f, 9.4e4f, 1.2e4f, 1.9e6f, 3.1e5f, 0.5f, 6, 1},
-        {"Music", 0.12f, 0.002f, 4.1e8f, 3.2e4f, 1.1e3f, 9e4f, 0, 0.2f, 2, 1},
-        {"mds_stores", 0.09f, 0, 3.3e8f, 0, 0, 4.2e5f, 1.6e5f, 0.1f, 1, 0},
-        {"Übersicht", 0.06f, 0.004f, 2.6e8f, 0, 0, 0, 0, 0.1f, 3, 1},
-        {"kernel_task", 0.05f, 0, 5.4e8f, 0, 0, 0, 0, 0.1f, 1, 0},
-        {"Mail", 0.03f, 0, 6.2e8f, 8e3f, 6e2f, 2e4f, 1e4f, 0.05f, 4, 1},
+    static const struct { const char *name; float cpu, gpu, memory, in, out, read, written, watts; int own; } app[] = {
+        {"Xcode", 2.84f, 0.012f, 5.2e9f, 0, 0, 2.9e6f, 1.4e6f, 4.1f, 1},
+        {"Safari", 0.91f, 0.031f, 3.7e9f, 1.1e6f, 5.2e4f, 1.1e6f, 2.4e5f, 1.6f, 1},
+        {"WindowServer", 0.34f, 0.052f, 8.1e8f, 0, 0, 0, 0, 0.7f, 0},
+        {"Docker", 0.29f, 0, 2.9e9f, 9.4e4f, 1.2e4f, 1.9e6f, 3.1e5f, 0.5f, 1},
+        {"Music", 0.12f, 0.002f, 4.1e8f, 3.2e4f, 1.1e3f, 9e4f, 0, 0.2f, 1},
+        {"mds_stores", 0.09f, 0, 3.3e8f, 0, 0, 4.2e5f, 1.6e5f, 0.1f, 0},
+        {"Übersicht", 0.06f, 0.004f, 2.6e8f, 0, 0, 0, 0, 0.1f, 1},
+        {"kernel_task", 0.05f, 0, 5.4e8f, 0, 0, 0, 0, 0.1f, 0},
+        {"Mail", 0.03f, 0, 6.2e8f, 8e3f, 6e2f, 2e4f, 1e4f, 0.05f, 1},
     };
     int n = 0;
     for (size_t i = 0; i < sizeof app / sizeof app[0]; i++) {
-        app_t a = {.processes = app[i].processes, .own = app[i].own, .pid = 500 + (int)i};
+        app_t a = {.own = app[i].own, .pid = 500 + (int)i};
         strlcpy(a.name, app[i].name, sizeof a.name);
         switch (by) {
         case BY_CPU: a.value = app[i].cpu; break;

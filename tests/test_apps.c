@@ -72,7 +72,7 @@ static void helpers_count_for_their_app(void) {
     CHECK(top(BY_CPU, 2.6f) == 2);
     CHECK_STR(g_app[0].name, "Browser");
     CHECK_NEAR(g_app[0].value, 1.6, 1e-5);
-    CHECK(g_app[0].pid == 10 && g_app[0].processes == 3 && g_app[0].own);  // the app itself, not its busiest helper
+    CHECK(g_app[0].pid == 10 && g_app[0].own);  // the app itself, not its busiest helper
     CHECK_NEAR(g_app[1].value, 1, 1e-5);
 }
 
