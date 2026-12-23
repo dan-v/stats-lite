@@ -106,6 +106,10 @@ static int part(draw_t *d, int id, int i, void (*draw)(draw_t *, int), float x, 
     return 1;
 }
 
+// Drawing comes right after the fingerprint: what a part works out for the one is still there
+// for the other.
+static int first_pass(const draw_t *d) { return d->c->print || !d->held; }
+
 static int region(draw_t *d, region_kind_t kind, int index, float x, float y, float w, float h) {  // 1: under the mouse
     if (d->regions < MAX_REGIONS) d->region[d->regions++] = (region_t){kind, index, x, y, w, h};
     return d->v->hover == kind && d->v->hover_index == index;
@@ -170,24 +174,25 @@ static color_t tile_ground(const draw_t *d, int i) {
 }
 
 static void draw_tile_graph(draw_t *d, int i) {
-    static struct { int series; level_t level[2][MAX_CHART_COLUMNS]; } g[PAGE_COUNT];
+    static level_t level[2][MAX_CHART_COLUMNS];
+    static int count;
     metric_t m = (metric_t)i;
     float x = tile_x(i) + 8, y = tile_y(i) + 22, w = TILE_W - 16, h = 20;
-    if (d->c->print || !d->held) {  // drawing comes right after the fingerprint
+    if (first_pass(d)) {
         static float v[2][MAX_CHART_COLUMNS];
         series_t series[2];
         int n = gfx_columns(d->c, w);
         float peak = 0;
-        g[i].series = metric_series(m, series);
-        for (int k = 0; k < g[i].series; k++) {
+        count = metric_series(m, series);
+        for (int k = 0; k < count; k++) {
             history_live(series[k], d->s->now, 2, v[k], n);
             for (int j = 0; j < n; j++) peak = fmaxf(peak, v[k][j]);  // fmaxf ignores NaN
         }
-        for (int k = 0; k < g[i].series; k++) gfx_levels(g[i].level[k], v[k], n, metric_scale(m, peak));
+        for (int k = 0; k < count; k++) gfx_levels(level[k], v[k], n, metric_scale(m, peak));
     }
     color_t color = tile_color(d, m);
-    gfx_graph(d->c, x, y, w, h, g[i].level[0], 1, color, with_alpha(color, (float)d->t->area / 255));
-    if (g[i].series > 1) gfx_graph(d->c, x, y, w, h, g[i].level[1], 1, d->t->ink2, 0);
+    gfx_graph(d->c, x, y, w, h, level[0], 1, color, with_alpha(color, (float)d->t->area / 255));
+    if (count > 1) gfx_graph(d->c, x, y, w, h, level[1], 1, d->t->ink2, 0);
 }
 
 static void draw_tile_head(draw_t *d, int i) {
@@ -302,9 +307,9 @@ static void draw_axis(draw_t *d) {
     const color_t grid = theme(d->v->look & ~LOOK_CONTRAST)->line;  // more contrast is for the graph, not for what is behind it
     for (int i = 0; i < 3; i++) hairline(d, PLOT_X, PLOT_TOP + d->chart_h / 2 * (float)i, PLOT_W, 0, grid);
     double span = kRange[d->v->range].minutes * 60.0, end = chart_end(d);
-    static double mark[MAX_MARKS];  // drawing comes right after the fingerprint
+    static double mark[MAX_MARKS];
     static int marks;
-    if (d->c->print || !d->held)
+    if (first_pass(d))
         for (marks = 0; marks < MAX_MARKS && (mark[marks] = panel_mark(d->v->range, d->s->unix_now, marks)) > end - span;) marks++;
     for (int i = 0; i < marks; i++) {
         float x = PLOT_X + PLOT_W * (float)(1 - (end - mark[i]) / span);
@@ -318,11 +323,25 @@ static void draw_axis(draw_t *d) {
     }
 }
 
+// What the number above stands on: a stem, and a dot on every line.
+static void draw_point(draw_t *d, float top) {
+    const chart_t *k = d->chart;
+    float x = stem_x(d), base = PLOT_TOP + d->chart_h;
+    for (int i = 0; i < k->series; i++) {
+        float v = k->value[i], rise = isnan(v) ? 0 : d->chart_h * fminf(v / top, 1);
+        float y = base - roundf(rise * d->c->scale) / d->c->scale;  // whole pixels: less than that is no reason to draw again
+        if (!i) gfx_fill(d->c, x - 0.5f, CHART_AT, 1, y - CHART_AT, d->t->ink3);
+        if (isnan(v)) continue;
+        gfx_round(d->c, x - 3.5f, y - 3.5f, 7, 7, 3.5f, d->t->ink | 0xff000000);
+        gfx_round(d->c, x - 2.5f, y - 2.5f, 5, 5, 2.5f, i ? d->v->look & LOOK_DARK ? 0xffb0b0b2 : 0xff616163 : d->t->metric[d->v->page]);
+    }
+}
+
 static void draw_chart(draw_t *d, int unused) {
-    static level_t level[3][MAX_CHART_COLUMNS];  // drawing comes right after the fingerprint
+    static level_t level[3][MAX_CHART_COLUMNS];
     static float top;
     const chart_t *k = d->chart;
-    int fresh = d->c->print || !d->held, live = d->v->range == RANGE_LIVE;
+    int live = d->v->range == RANGE_LIVE;
     metric_t m = (metric_t)d->v->page;
     color_t color = d->t->metric[m];
     float peak = -1;
@@ -330,7 +349,7 @@ static void draw_chart(draw_t *d, int unused) {
         for (int j = 0; j < k->n; j++) peak = fmaxf(peak, live ? k->avg[i][j] : k->peak[i][j]);
     if (peak >= 0)
         for (int i = 0; i < k->series; i++) peak = fmaxf(peak, k->now[i]);  // may be above the last column's average
-    if (fresh) {
+    if (first_pass(d)) {
         top = metric_scale(m, peak);
         for (int i = 0; i < k->series; i++) gfx_levels(level[i], k->avg[i], k->n, top);
         if (!live) gfx_levels(level[2], k->peak[0], k->n, top);
@@ -346,16 +365,7 @@ static void draw_chart(draw_t *d, int unused) {
     gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[0], 1.5f, color, with_alpha(color, (float)d->t->area / 255 * 0.8f));
     if (k->series > 1) gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[1], 1.5f, d->t->ink2, 0);
     draw_scale(d, top);
-    // The number above stands on this point.
-    float x = stem_x(d), base = PLOT_TOP + d->chart_h;
-    for (int i = 0; i < k->series; i++) {
-        float v = k->value[i], rise = isnan(v) ? 0 : d->chart_h * fminf(v / top, 1);
-        float y = base - roundf(rise * d->c->scale) / d->c->scale;  // whole pixels: less than that is no reason to draw again
-        if (!i) gfx_fill(d->c, x - 0.5f, CHART_AT, 1, y - CHART_AT, d->t->ink3);
-        if (isnan(v)) continue;
-        gfx_round(d->c, x - 3.5f, y - 3.5f, 7, 7, 3.5f, d->t->ink | 0xff000000);
-        gfx_round(d->c, x - 2.5f, y - 2.5f, 5, 5, 2.5f, i ? d->v->look & LOOK_DARK ? 0xffb0b0b2 : 0xff616163 : color);
-    }
+    draw_point(d, top);
 }
 
 // ---- The title and the number ----------------------------------------------------------
