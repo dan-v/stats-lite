@@ -13,7 +13,7 @@ typedef struct {
     double now, unix_now;  // when this was true
     snapshot_t snapshot;
     config_t config;
-    int heat;              // 0 normal .. 3 critical, as macOS grades it
+    int heat;              // 0 normal, 1 warm, 2 macOS limits the speed, 3 critical
     int page;              // the panel's page, -1: closed
     app_t app[APP_ROWS];   // who uses most of what the page is about
     int apps;

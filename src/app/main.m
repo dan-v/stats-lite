@@ -3,6 +3,8 @@
 #import <AppKit/AppKit.h>
 #import <UserNotifications/UserNotifications.h>
 
+#include <libkern/OSThermalNotification.h>
+#include <notify.h>
 #include <stdatomic.h>
 
 #import "PanelWindow.h"
@@ -49,6 +51,7 @@ static void alert(alert_t kind, const char *title, const char *text) {
 // ----------------------------------------------------------------------------------------
 @implementation AppDelegate {
     SettingsWindow *_settings;
+    int _pressure;  // token
     BOOL _screensAsleep, _systemAsleep, _inactive, _locked;
 }
 
@@ -63,10 +66,10 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     config_t config;
     preferences_load(&config);
     engine_init(&config, history_path().fileSystemRepresentation, (engine_events_t){updated, alert});
-    [self conditionsChanged:nil];
     g_item = [StatusItem new];
     g_item.delegate = self;
     [self observe];
+    [self conditionsChanged:nil];
     [self tellEngine];
     engine_start();
     if (config.alerts) UNUserNotificationCenter.currentNotificationCenter.delegate = self;
@@ -102,8 +105,8 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
         [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(surroundingsChanged:) name:name object:nil];
     [workspace addObserver:self selector:@selector(displayOptionsChanged:) name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
     [local addObserver:self selector:@selector(screensRearranged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
-    // These two arrive on any thread, which suits the engine.
-    [local addObserver:self selector:@selector(conditionsChanged:) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+    // Unlike NSProcessInfo's thermal state this tells "warm" from "macOS slows it down".
+    notify_register_dispatch(kOSThermalNotificationPressureLevelName, &_pressure, dispatch_get_main_queue(), ^(int token) { [self conditionsChanged:nil]; });
     [local addObserver:self selector:@selector(conditionsChanged:) name:NSProcessInfoPowerStateDidChangeNotification object:nil];
 }
 
@@ -124,12 +127,13 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     BOOL away = _screensAsleep || _systemAsleep || _inactive || _locked;
     g_open = open_page() >= 0;
     g_seen = !away && g_item.visible;
-    engine_watch(!away && (g_item.visible || open_page() >= 0), open_page());
+    engine_watch(!away && (g_item.visible || open_page() >= 0), away ? -1 : open_page());
 }
 
 - (void)conditionsChanged:(NSNotification *)n {
-    NSProcessInfo *info = NSProcessInfo.processInfo;
-    engine_conditions(info.lowPowerModeEnabled, (int)info.thermalState);
+    uint64_t pressure = 0;
+    if (_pressure) notify_get_state(_pressure, &pressure);
+    engine_conditions(NSProcessInfo.processInfo.lowPowerModeEnabled, (int)MIN(pressure, 3));
 }
 
 - (void)displayOptionsChanged:(NSNotification *)n {

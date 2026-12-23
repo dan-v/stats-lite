@@ -16,6 +16,9 @@
 
 #define BUSY 0.15f          // of all cores; from here on we want to know who it is
 #define QUIET 0.10f
+#define STUCK 0.8f          // cores; as much as one busy program, which matters if it goes on
+#define STUCK_SECONDS 300
+#define LONG_GAP 150         // seconds between two steps: the Mac has slept
 #define APPS_PERIOD 2       // seconds
 #define GPU_IDLE 0.03f
 #define SECOND_LOOK 0.25    // the first reading of a rate is only a start; do not make people wait for the second
@@ -33,10 +36,13 @@ static schedule_t g_schedule;
 static double g_read[SRC_COUNT];  // when each source was last read, 0: never
 static int g_page = -1, g_heat;
 static unsigned g_alerts;         // the ones the user wants
+static int g_gpu_rested, g_disk_low;
+static double g_stepped;          // the previous step
 static double g_apps_at;
 static int g_apps_round;
 static alert_state_t g_alert[A_COUNT];
 static float g_cpu;               // smoothed over half a minute
+static double g_calm;             // when it was last less than one busy program
 static double g_busy;             // seconds of CPU used since g_busy_since
 static double g_busy_since;
 static int64_t g_asked;           // minute in which we last asked who that was, 0: not asking
@@ -90,11 +96,13 @@ int engine_gpu_may_rest(float load, int period, double since_read) {
     return period <= 5 && load < GPU_IDLE && since_read < 1.5 * period;
 }
 
+static int disk_low(void) { return g_latest.disk_total && (double)g_latest.disk_free < 0.12 * (double)g_latest.disk_total; }
+
 static void replan(double now) {
     uint16_t period[SRC_COUNT];
     engine_plan(&g_state.config, g_wish.visible, g_wish.page, g_wish.low_power, period);
-    double free = g_latest.disk_total ? (double)g_latest.disk_free / (double)g_latest.disk_total : 1;
-    if (free < 0.12) at_least(&period[SRC_PURGEABLE], 3600);  // before we worry anybody
+    g_disk_low = disk_low();
+    if (g_disk_low) at_least(&period[SRC_PURGEABLE], 3600);  // before we worry anybody
     for (int i = 0; i < SRC_COUNT; i++) schedule_set(&g_schedule, i, period[i]);
     if (g_wish.page != g_page) {
         g_page = g_wish.page;
@@ -120,22 +128,25 @@ static void record(unsigned done, double now, double unix_now) {
     for (size_t i = 0; i < sizeof r / sizeof r[0]; i++) {
         if (!(done & SOURCE(r[i].source))) continue;
         double span = now - g_read[r[i].source];  // a reading stands for the time since the last one
-        history_add(r[i].series, now, unix_now, g_read[r[i].source] > 0 && span < 150 ? span : 1, (float)r[i].value);
+        history_add(r[i].series, now, unix_now, g_read[r[i].source] > 0 && span < LONG_GAP ? span : 1, (float)r[i].value);
     }
 }
 
 static void note_cpu(double now) {
     double span = g_read[SRC_CPU] > 0 ? now - g_read[SRC_CPU] : 1;
     g_cpu += (g_latest.cpu - g_cpu) * (float)(1 - exp(-span / 30));
-    g_busy += g_latest.cpu * g_latest.cores * MIN(span, 150);
+    if (g_cpu * (float)g_latest.cores < STUCK) g_calm = now;
+    g_busy += g_latest.cpu * g_latest.cores * MIN(span, LONG_GAP);
 }
 
-// While the machine is busy, ask once a minute who it was, for the graph's captions.
+// While the machine is busy, or one program has been for minutes, ask once a minute who it
+// was, for the graph's captions.
 static void attribute(double now, double unix_now) {
     char name[APP_NAME];
     float cores;
     int64_t minute = (int64_t)(unix_now / 60);
-    if (!g_asked && g_cpu < BUSY) return;
+    int stuck = now - g_calm >= STUCK_SECONDS;
+    if (!g_asked && g_cpu < BUSY && !stuck) return;
     if (g_asked == minute) return;
     double dt = now - g_busy_since;
     int known = apps_busiest(now, (float)(g_busy / MAX(dt, 0.1)), name, sizeof name, &cores) && g_asked;
@@ -146,7 +157,7 @@ static void attribute(double now, double unix_now) {
     }
     g_busy = 0;
     g_busy_since = now;
-    g_asked = g_cpu < QUIET ? 0 : minute;
+    g_asked = g_cpu < QUIET && !stuck ? 0 : minute;
 }
 
 // ---- Alerts --------------------------------------------------------------------------
@@ -179,17 +190,19 @@ void alert_text(alert_t kind, const snapshot_t *s, const char *top, float cores,
     }
 }
 
-static void watch(double now, double unix_now) {
+static void watch(unsigned done, double now, double unix_now) {
     const snapshot_t *s = &g_latest;
     double free = s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / (double)s->disk_total : 1;
-    const struct { int on, off; double hold; } rule[A_COUNT] = {
-        [A_CPU] = {g_cpu > 0.9f, g_cpu < 0.7f, 300},
-        [A_MEMORY] = {s->mem_pressure >= 4, s->mem_pressure < 2, 10},
-        [A_DISK] = {free < 0.1, free > 0.12, 120},
+    // A rule waits for its reading. The disk's waits for the first estimate of what can be freed, too.
+    const struct { int on, off; double hold; unsigned source; } rule[A_COUNT] = {
+        [A_CPU] = {g_cpu > 0.9f, g_cpu < 0.7f, 300, SOURCE(SRC_CPU)},
+        [A_MEMORY] = {s->mem_pressure >= 4, s->mem_pressure < 2, 10, SOURCE(SRC_MEMORY)},
+        [A_DISK] = {free < 0.1 && g_read[SRC_PURGEABLE] > 0, free > 0.12, 120, SOURCE(SRC_DISK_SPACE)},
         [A_BATTERY] = {s->has_battery && !s->plugged_in && s->battery <= 0.2f, s->plugged_in || s->battery > 0.25f, 0},
         [A_HEAT] = {g_heat >= 2, g_heat < 1, 60},
     };
     for (int i = 0; i < A_COUNT; i++) {
+        if (rule[i].source && !(done & rule[i].source)) continue;
         if (!alert_update(&g_alert[i], rule[i].on, rule[i].off, rule[i].hold, now)) continue;
         if (!g_events.alert || !(g_alerts & 1u << i)) continue;
         char title[64], text[128], top[APP_NAME] = "";
@@ -201,16 +214,29 @@ static void watch(double now, double unix_now) {
 }
 
 // ---- The beat ------------------------------------------------------------------------
+// After a sleep nothing that went on before it counts any more.
+static void wake_up(double now) {
+    for (int i = 0; i < A_COUNT; i++) g_alert[i].since = 0;
+    g_cpu = 0;
+    g_calm = now;
+    g_asked = 0;
+}
+
 double engine_step(double now, double unix_now) {
+    if (now - g_stepped > LONG_GAP) wake_up(now);
+    g_stepped = now;
     os_unfair_lock_lock(&g_lock);
     if (g_wish.changed) replan(now);
     os_unfair_lock_unlock(&g_lock);
 
     unsigned due = schedule_due(&g_schedule, now) | sampler_news();
-    if (g_page < 0 && engine_gpu_may_rest(g_latest.gpu, g_schedule.period[SRC_GPU], now - g_read[SRC_GPU])) due &= ~SOURCE(SRC_GPU);
+    // A resting GPU keeps its last value, or its graph would have a gap at the end.
+    g_gpu_rested = !g_gpu_rested && g_page < 0 && due & SOURCE(SRC_GPU) && engine_gpu_may_rest(g_latest.gpu, g_schedule.period[SRC_GPU], now - g_read[SRC_GPU]);
+    if (g_gpu_rested) due &= ~SOURCE(SRC_GPU);
     int apps_due = g_page >= 0 && now >= g_apps_at;
     if (apps_due && g_apps_round == 1 && g_page == M_CPU) due |= SOURCE(SRC_CORES);
     unsigned done = due ? sampler_collect(due, now, &g_latest) : 0;
+    if (g_gpu_rested) due |= SOURCE(SRC_GPU), done |= SOURCE(SRC_GPU);
     if (done & SOURCE(SRC_CPU)) note_cpu(now);
 
     app_t app[APP_ROWS];
@@ -221,6 +247,7 @@ double engine_step(double now, double unix_now) {
     }
 
     os_unfair_lock_lock(&g_lock);
+    if (disk_low() != g_disk_low) g_wish.changed = 1;  // time to ask what could be freed
     record(done, now, unix_now);
     g_state.now = now;
     g_state.unix_now = unix_now;
@@ -236,7 +263,7 @@ double engine_step(double now, double unix_now) {
 
     if (done & SOURCE(SRC_CPU)) attribute(now, unix_now);
     if (g_page < 0) g_asked ? apps_pause() : apps_close();
-    watch(now, unix_now);
+    watch(done, now, unix_now);
     if ((done || apps_due) && g_events.updated) g_events.updated(done);
 
     double wait = schedule_wait(&g_schedule, now);

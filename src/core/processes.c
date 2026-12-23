@@ -62,6 +62,10 @@ int process_use(pid_t pid, job_t job, int energy, use_t *out) {
     return 1;
 }
 
+pid_t process_responsible(pid_t pid) {
+    return responsibility_get_pid_responsible_for_pid ? responsibility_get_pid_responsible_for_pid(pid) : 0;
+}
+
 // ---- Names ---------------------------------------------------------------------------
 static void copy(char *out, size_t cap, const char *s, size_t n) {  // never cuts a character in two
     if (n >= cap) {
@@ -106,8 +110,8 @@ int process_name(pid_t pid, char *out, size_t cap) {
     }
     proc_pidpath(pid, path, sizeof path);
     path_kind_t kind = name_from_path(path, out, cap);
-    if (kind == PATH_SERVICE && responsibility_get_pid_responsible_for_pid) {  // a service working for an app
-        pid_t owner = responsibility_get_pid_responsible_for_pid(pid);
+    if (kind == PATH_SERVICE) {  // it may be working for an app
+        pid_t owner = process_responsible(pid);
         if (owner > 0 && owner != pid && proc_pidpath(owner, path, sizeof path) > 0 && name_from_path(path, app, sizeof app) >= PATH_APP_HELPER)
             strlcpy(out, app, cap);
     } else if (kind == PATH_COMMAND && proc_name(pid, title, sizeof title) > 0 && !looks_like_version(title) && strncmp(out, title, strlen(title))) {

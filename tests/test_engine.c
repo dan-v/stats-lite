@@ -196,6 +196,71 @@ static void an_idle_gpu_is_read_every_other_beat(void) {
     CHECK(!engine_gpu_may_rest(0, 2, 1e9));     // never read so far
 }
 
+static void sleep_ends_what_went_on_before(void) {
+    reset(1u << A_CPU);
+    g_mac.cpu = 1;
+    run(200);
+    int before = g_alerts[A_CPU];
+    g_now += 3600;
+    g_mac.cpu = 0.02f;
+    run(200);
+    CHECK(g_alerts[A_CPU] == before);
+}
+
+static void a_filling_disk_is_asked_what_can_be_freed(void) {
+    reset(1u << A_DISK);
+    g_mac.disk_total = 100, g_mac.disk_free = 50;
+    run(130);
+    int asked = g_reads[SRC_PURGEABLE], before = g_alerts[A_DISK];
+    g_mac.disk_free = 5;
+    run(70);
+    CHECK(g_reads[SRC_PURGEABLE] == asked + 1);
+    CHECK(g_alerts[A_DISK] == before);
+    g_mac.disk_purgeable = 40;
+    run(400);
+    CHECK(g_alerts[A_DISK] == before);
+    g_mac.disk_purgeable = 0;
+    run(400);
+    CHECK(g_alerts[A_DISK] == before + 1);
+    g_mac.disk_free = 50;
+    run(200);
+}
+
+static void a_resting_gpu_leaves_no_gap(void) {
+    float v[8];
+    reset(0);
+    g_mac.gpu = 0.01f;
+    run(30);
+    for (int i = 0; i < 6; i++) {
+        run(1.9);
+        history_live(H_GPU, g_now, 2, v, 8);
+        CHECK(!isnan(v[6]));
+        CHECK(!isnan(v[7]) || !isnan(v[6]));
+    }
+    int cpu = g_reads[SRC_CPU], gpu = g_reads[SRC_GPU];
+    run(40);
+    CHECK_NEAR(g_reads[SRC_GPU] - gpu, (g_reads[SRC_CPU] - cpu) / 2.0, 1.1);
+}
+
+static void one_stuck_program_is_named(void) {
+    char name[APP_NAME];
+    float cores;
+    reset(0);
+    g_busiest = "Helper";
+    g_mac.cpu = 0.09f;  // of ten cores
+    double from = UNIX + g_now;
+    run(240);
+    CHECK(!history_top(from, UNIX + g_now, name, sizeof name, &cores));  // not worth asking yet
+    run(400);
+    CHECK(history_top(from, UNIX + g_now, name, sizeof name, &cores));
+    CHECK_STR(name, "Helper");
+    g_closed = 0;
+    g_mac.cpu = 0.02f;
+    run(200);
+    CHECK(g_closed > 0);  // nobody left to ask about
+    g_busiest = "";
+}
+
 static void every_alert_has_words(void) {
     for (int i = 0; i < A_COUNT; i++) {
         char title[64] = "", text[128] = "";
@@ -218,6 +283,10 @@ int main(void) {
     RUN(a_busy_minute_is_attributed);
     RUN(alerts_fire_once_and_only_if_wanted);
     RUN(an_idle_gpu_is_read_every_other_beat);
+    RUN(sleep_ends_what_went_on_before);
+    RUN(a_filling_disk_is_asked_what_can_be_freed);
+    RUN(a_resting_gpu_leaves_no_gap);
+    RUN(one_stuck_program_is_named);
     RUN(every_alert_has_words);
     engine_close();
     return report();

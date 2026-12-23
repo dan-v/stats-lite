@@ -37,6 +37,7 @@ static double g_listed;   // time of the previous refresh, 0: none
 static unsigned g_round;
 static float g_gap;       // busy cores no process accounts for, normally
 static double g_since;    // of apps_busiest
+static int g_energy;      // the ranking is by energy, so every reading needs it
 
 // ---- The table -----------------------------------------------------------------------
 static void *grow(void *p, int *capacity, int need, size_t size) {
@@ -83,7 +84,10 @@ static void classify(process_t *p) {
 
 static void read_process(process_t *p, double now, int energy) {
     use_t u;
-    if (p->kind == UNKNOWN) classify(p);
+    if (p->kind == UNKNOWN) {
+        classify(p);
+        if (p->kind == LEADER) p->t = 0;  // the job may be older than the process: only take stock
+    }
     if (p->kind == FOLLOWER) return;
     if (!process_use(p->pid, p->job, energy, &u)) { p->cores = p->watts = p->in = p->out = 0; return; }
     double dt = now - p->t;
@@ -169,8 +173,15 @@ static void add(process_t *p, float value, float second) {
     g->processes++;
 }
 
+// Where only helpers were busy, the row still stands for the app: that is who can be quit.
+static void find_app(app_t *a, int name) {
+    pid_t owner = process_responsible(a->pid);
+    process_t *p = owner > 0 && owner != a->pid ? find(owner) : NULL;
+    if (p && name_of(p) == name && p->main) a->pid = owner;
+}
+
 static int rank(app_t *out, int max) {
-    int n = 0;
+    int n = 0, name[max];
     for (int i = 0; i < MIN(g_names, g_group_capacity); i++) {
         const group_t *g = &g_group[i];
         if (!g->processes) continue;
@@ -179,16 +190,21 @@ static int rank(app_t *out, int max) {
         if (at == max) continue;
         n = MIN(n + 1, max);
         memmove(&out[at + 1], &out[at], (size_t)(n - 1 - at) * sizeof *out);
+        memmove(&name[at + 1], &name[at], (size_t)(n - 1 - at) * sizeof *name);
+        name[at] = i;
         out[at] = (app_t){.value = g->value, .second = g->second, .pid = g->pid, .processes = g->processes, .own = g->own};
         memcpy(out[at].name, g_name[i], APP_NAME);
     }
+    for (int i = 0; i < n; i++)
+        if (!g_group[name[i]].main) find_app(&out[i], name[i]);
     return n;
 }
 
 int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max) {
     if (by != BY_GPU) gpu_clients_close();
     if (by != BY_NETWORK) net_clients_close();
-    refresh(now, busy, by != BY_GPU && by != BY_NETWORK, by == BY_POWER);
+    g_energy = by == BY_POWER;
+    refresh(now, busy, by != BY_GPU && by != BY_NETWORK, g_energy);
     clear_groups();
     process_t *p;
     if (by == BY_GPU) {
@@ -210,7 +226,7 @@ int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max)
 }
 
 int apps_busiest(double now, float busy, char *name, size_t cap, float *cores) {
-    refresh(now, busy, 1, 0);
+    refresh(now, busy, 1, g_energy);
     double dt = now - g_since;
     float used = 0, children = 0;
     for (process_t *p = g_process; p < g_process + g_count; p++) used += p->used, children += p->children;
@@ -233,6 +249,7 @@ int apps_busiest(double now, float busy, char *name, size_t cap, float *cores) {
 }
 
 void apps_pause(void) {
+    g_energy = 0;
     gpu_clients_close();
     net_clients_close();
 }

@@ -23,6 +23,8 @@ job_t process_job(pid_t pid);
 
 int process_use(pid_t pid, job_t job, int energy, use_t *out);  // 0: nothing to read
 
+pid_t process_responsible(pid_t pid);  // the app it works for as macOS sees it, itself, or 0
+
 // The name people know it by: the app a helper belongs to, or the command. Returns 1 for
 // the main process of an app.
 int process_name(pid_t pid, char *out, size_t cap);

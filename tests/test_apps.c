@@ -36,6 +36,8 @@ int process_name(pid_t pid, char *out, size_t cap) {
     strlcpy(out, f ? f->name : "Unknown", cap);
     return f && f->main;
 }
+static pid_t g_responsible;
+pid_t process_responsible(pid_t pid) { return g_responsible ? g_responsible : pid; }
 static gpu_client_t g_gpu[4];
 static net_client_t g_net[4];
 static int g_gpus, g_nets;
@@ -174,6 +176,52 @@ static void busiest(float busy, const char *want, float cores) {
 
 // A build: compilers live for a second, between two looks. What they used shows up only as
 // time of exited children of the process that waited for them.
+static void an_old_job_does_not_count_at_once(void) {
+    start();
+    add(1, "a", JOB_OWN);
+    top(BY_CPU, 0);
+    top(BY_CPU, 0);
+    fake_t *d = add(50, "daemon", 77);
+    d->use.cpu = 5000;
+    CHECK(top(BY_CPU, 0) == 0);
+    d->use.cpu += 2;
+    CHECK(top(BY_CPU, 1) == 1);
+    CHECK_NEAR(g_app[0].value, 1, 1e-5);
+}
+
+static void a_helpers_row_stands_for_its_app(void) {
+    start();
+    add(10, "Browser", JOB_OWN)->main = 1;
+    add(11, "Browser", JOB_OWN);
+    g_nets = 1, g_net[0] = (net_client_t){.pid = 11, .in = 100};
+    g_responsible = 10;
+    CHECK(top(BY_NETWORK, 0) == 1);
+    CHECK(g_app[0].pid == 10);
+    g_fake[0].name = "Terminal";
+    start();
+    add(10, "Terminal", JOB_OWN)->main = 1;
+    add(11, "curl", JOB_OWN);
+    CHECK(top(BY_NETWORK, 0) == 1);
+    CHECK(g_app[0].pid == 11);
+    g_nets = 0, g_responsible = 0;
+}
+
+static void naming_the_busiest_keeps_the_watts(void) {
+    char name[APP_NAME];
+    float cores;
+    start();
+    fake_t *a = add(1, "a", JOB_OWN);
+    a->use.energy = 1;
+    top(BY_POWER, 0);
+    a->use.energy += 6;
+    CHECK(top(BY_POWER, 0) == 1);
+    a->use.energy += 6;
+    apps_busiest(g_now + 1, 1, name, sizeof name, &cores);  // once a minute, in between
+    a->use.energy += 6;
+    CHECK(top(BY_POWER, 0) == 1);
+    CHECK(g_app[0].value > 2);
+}
+
 static void exited_children_count_for_who_started_them(void) {
     start();
     char name[APP_NAME];
@@ -204,6 +252,9 @@ int main(void) {
     RUN(idle_ones_wait_for_their_turn);
     RUN(small_changes_on_a_busy_machine_cause_no_sweep);
     RUN(every_kind_of_use);
+    RUN(an_old_job_does_not_count_at_once);
+    RUN(a_helpers_row_stands_for_its_app);
+    RUN(naming_the_busiest_keeps_the_watts);
     RUN(exited_children_count_for_who_started_them);
     RUN(nothing_is_left_after_closing);
     return report();

@@ -27,8 +27,10 @@
 - (id)accessibilityValue {
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     const state_t *s = engine_lock();
-    for (int i = 0; i < s->config.tiles; i++) {
-        metric_t m = s->config.tile[i].metric;
+    strip_layout_t layout;
+    strip_layout(&s->config, &s->snapshot, &layout);  // leaves out what this Mac doesn't have
+    for (int i = 0; i < layout.tiles; i++) {
+        metric_t m = layout.tile[i].metric;
         char value[FMT_CAP], sentence[96];
         metric_value(m, &s->snapshot, &s->config, value);
         metric_sentence(m, &s->snapshot, sentence, sizeof sentence);
@@ -127,7 +129,9 @@
 - (void)clicked:(id)sender {
     NSEvent *e = NSApp.currentEvent;
     NSStatusBarButton *button = _item.button;
-    if (e.type == NSEventTypeRightMouseDown || e.modifierFlags & NSEventModifierFlagControl) {
+    // macOS 27 may hand us a right click as if it were a left one, so ask the mouse too.
+    BOOL right = e.type == NSEventTypeRightMouseDown || NSEvent.pressedMouseButtons & 2;
+    if (right || (e.modifierFlags | NSEvent.modifierFlags) & NSEventModifierFlagControl) {
         [[self.delegate menuForStatusItem:self] popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(button.bounds) + 4) inView:button];
         return;
     }

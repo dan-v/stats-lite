@@ -27,8 +27,10 @@ static host_t g_host;
 // Two counters that only grow, turned into rates.
 typedef struct { uint64_t last[2]; double t; } counter_t;
 
+#define TOO_SOON 0.2  // seconds; over less than that a rate says little, and its peak would stay in the history
 static int rate(counter_t *c, double now, uint64_t a, uint64_t b, double *per_s_a, double *per_s_b) {
     double dt = now - c->t;
+    if (c->t > 0 && dt >= 0 && dt < TOO_SOON) return 0;
     int ok = c->t > 0 && dt > 0 && dt < MAX_GAP && a >= c->last[0] && b >= c->last[1];
     *per_s_a = ok ? (double)(a - c->last[0]) / dt : 0;
     *per_s_b = ok ? (double)(b - c->last[1]) / dt : 0;
@@ -97,6 +99,7 @@ static int read_cpu(double now, snapshot_t *s) {
     static double last_t;
     ticks_t t;
     float user, system;
+    if (last_t > 0 && now - last_t < TOO_SOON) return 0;
     mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT;
     if (host_statistics(g_host, HOST_CPU_LOAD_INFO, (host_info_t)&t, &n) != KERN_SUCCESS || !shares(&t, &last, &user, &system)) return 0;
     int ok = last_t > 0 && now - last_t < MAX_GAP;
@@ -140,7 +143,7 @@ void sampler_memory(const pages_t *p, uint64_t page, snapshot_t *s) {
 
 static int read_memory(snapshot_t *s) {
     vm_statistics64_data_t v;
-    mach_msg_type_number_t n = HOST_VM_INFO64_COUNT;
+    mach_msg_type_number_t n = HOST_VM_INFO64_REV1_COUNT;  // all we need; an older kernel complains about sizes it does not know
     if (host_statistics64(g_host, HOST_VM_INFO64, (host_info64_t)&v, &n) != KERN_SUCCESS) return 0;
     sampler_memory(&(pages_t){v.active_count, v.inactive_count, v.speculative_count, v.wire_count, v.compressor_page_count,
                               v.purgeable_count, v.external_page_count}, vm_kernel_page_size, s);
