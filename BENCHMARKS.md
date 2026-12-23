@@ -28,6 +28,19 @@ An update costs 25% less in the first round and 55% less in the second, most lik
 
 With the panel open on the CPU page the app costs 5.5 to 5.9 M/s and 23 MB, two runs. Version 0.1 was not measured in that state here. Its own notes have 1.9 M/s on another, faster machine: the new panel redraws everything once a second instead of the parts that changed, and is likely the more expensive one. After closing it, instructions return to the menu bar's level, but memory stays near 23 MB because the libraries behind the glass background stay loaded.
 
+## Other apps
+
+CPU, GPU and memory, every 2 seconds, in turns, two rounds of 40 seconds after 20 seconds of warm-up. Both rounds are shown:
+
+| | Instructions/s, median | mean | Wake-ups/s | Memory |
+|---|---|---|---|---|
+| Stats 2.11.1, numbers | 13.9, 13.9 M | 14.0, 13.9 M | 2.5, 2.4 | 69, 70 MB |
+| Stats Lite 0.2, numbers | 0.13, 0.18 M | 0.41, 0.16 M | 0.5, 0.5 | 12, 12 MB |
+| Stats 2.11.1, numbers and line charts | 15.9, 15.8 M | 15.9, 15.8 M | 3.0, 3.1 | 73, 72 MB |
+| Stats Lite 0.2, numbers with graphs | 0.19, 0.19 M | 0.44, 0.18 M | 0.5, 0.5 | 12, 12 MB |
+
+By the means that is 34 to 90 times fewer instructions, and a sixth of the memory. Stats 2.11.1 is an old version, the one that was at hand; current ones may differ. It ran as a re-signed copy with its own home folder, its other modules off, and its Bluetooth access stubbed out. Whether macOS had room for all of its items next to the notch was not checked. Only the app's own process is counted, for both.
+
 ## The core
 
 One reading or drawing, median of 21 (`bench ops`), in thousands of instructions:
