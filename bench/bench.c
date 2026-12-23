@@ -49,8 +49,9 @@ static void sources(void) {
     printf("One reading, in thousands of instructions\n");
     for (int i = 0; i < SRC_COUNT; i++) {
         if (!name[i]) continue;  // the estimate of purgeable space happens in the background
-        sampler_collect(SOURCE(i), meter_clock(), &s);
-        COST(name[i], sampler_collect(SOURCE(i), meter_clock(), &s));
+        double now = meter_clock();
+        sampler_collect(SOURCE(i), now, &s);
+        COST(name[i], sampler_collect(SOURCE(i), now += 1, &s));  // a rate needs time to have passed
     }
 }
 
