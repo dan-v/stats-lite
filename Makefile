@@ -3,7 +3,7 @@
 #   make            build/StatsLite.app (release, ad-hoc signed)
 #   make dev        the same under a bundle ID of its own: other settings, history and login item
 #   make test       unit tests, under the address and undefined behavior sanitizers
-#   make scratch    the programs in tools/scratch
+#   make bench      what the core costs, without the app (about 90 s)
 BUILD    ?= build
 APP      := $(BUILD)/StatsLite.app
 BIN      := $(APP)/Contents/MacOS/StatsLite
@@ -61,10 +61,15 @@ build/tests/test_%: tests/test_%.c build/tests/libcore.a tests/test.h tools/demo
 
 .SECONDARY:
 
-scratch:
-	tools/scratch/build.sh
+bench: build/bench
+	./build/bench ops
+	./build/bench engine
+
+build/bench: bench/bench.c bench/meter.h tools/demo.c $(CORE) src/core/*.h Makefile
+	@mkdir -p $(dir $@)
+	clang $(CFLAGS) -Itools $< tools/demo.c $(CORE) $(LDFLAGS) -o $@
 
 clean:
 	rm -rf build
 
-.PHONY: all dev test scratch clean
+.PHONY: all dev test bench clean

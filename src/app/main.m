@@ -19,6 +19,8 @@ static PanelWindow *g_panel;
 static _Atomic int g_seen, g_open;  // for the engine's thread: is the item visible, is the panel open
 
 // ---- What the engine has to say, on its thread -----------------------------------------
+static int open_page(void) { return g_panel ? g_panel.page : -1; }
+
 static void updated(unsigned sources) {
     @autoreleasepool {
         if (g_seen) [g_item draw];
@@ -62,9 +64,6 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     preferences_load(&config);
     engine_init(&config, history_path().fileSystemRepresentation, (engine_events_t){updated, alert});
     [self conditionsChanged:nil];
-    [self addMenu];
-    g_panel = [PanelWindow new];
-    g_panel.pageDelegate = self;
     g_item = [StatusItem new];
     g_item.delegate = self;
     [self observe];
@@ -81,8 +80,10 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     return NO;
 }
 
-// Never on screen, but without it the keyboard shortcuts do nothing in the settings.
+// Never on screen, but without it the keyboard shortcuts do nothing in the settings. Not at
+// launch: a main menu makes AppKit load Writing Tools, SwiftUI and 400 other libraries.
 - (void)addMenu {
+    if (NSApp.mainMenu) return;
     NSMenu *bar = [NSMenu new], *app = [NSMenu new];
     [app addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
     [app addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
@@ -121,9 +122,9 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
 
 - (void)tellEngine {
     BOOL away = _screensAsleep || _systemAsleep || _inactive || _locked;
-    g_open = g_panel.page >= 0;
+    g_open = open_page() >= 0;
     g_seen = !away && g_item.visible;
-    engine_watch(!away && (g_item.visible || g_panel.page >= 0), g_panel.page);
+    engine_watch(!away && (g_item.visible || open_page() >= 0), open_page());
 }
 
 - (void)conditionsChanged:(NSNotification *)n {
@@ -143,8 +144,8 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
 
 - (void)statusItem:(StatusItem *)item clickedMetric:(int)metric {
     int page = metric == M_TEMPERATURE ? M_CPU : metric == M_BATTERY ? M_POWER : metric;
-    if (g_panel.page == page) [g_panel dismiss];
-    else [g_panel openPage:page under:item.button];
+    if (open_page() == page) [g_panel dismiss];
+    else [self openPage:page];
 }
 
 - (NSMenu *)menuForStatusItem:(StatusItem *)item {
@@ -157,6 +158,16 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
 }
 
 // ---- The panel -------------------------------------------------------------------------
+// Made when it is first wanted: its glass background brings in SwiftUI and hundreds of other
+// libraries, more than a megabyte that a menu bar item can do without.
+- (void)openPage:(int)page {
+    if (!g_panel) {
+        g_panel = [PanelWindow new];
+        g_panel.pageDelegate = self;
+    }
+    [g_panel openPage:page under:g_item.button];
+}
+
 - (void)panelTurnedPage:(PanelWindow *)panel {
     [self tellEngine];
     [self showHighlight];
@@ -165,13 +176,14 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     [self performSelector:@selector(showHighlight) withObject:nil afterDelay:0 inModes:@[NSDefaultRunLoopMode]];
 }
 
-- (void)showHighlight { [g_item.button highlight:g_panel.page >= 0]; }
+- (void)showHighlight { [g_item.button highlight:open_page() >= 0]; }
 
 - (void)panelWantsSettings:(PanelWindow *)panel { [self showSettings:nil]; }
 
 // ---- Settings --------------------------------------------------------------------------
 - (void)showSettings:(id)sender {
     [g_panel dismiss];
+    [self addMenu];
     if (!_settings) {
         _settings = [[SettingsWindow alloc] initWithChange:^{
             [g_item rebuild];
@@ -199,7 +211,7 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
          withCompletionHandler:(void (^)(void))done {
     int page = [response.notification.request.content.userInfo[@"page"] intValue];
     dispatch_async(dispatch_get_main_queue(), ^{
-        [g_panel openPage:page under:g_item.button];
+        [self openPage:page];
         done();
     });
 }

@@ -26,6 +26,17 @@ static void tiles_stand_side_by_side(void) {
     CHECK(strip_hit(&l, -50) == M_CPU && strip_hit(&l, 5000) == M_BATTERY);
 }
 
+// The item is laid out again when this differs, which costs ten times an update.
+static void equal_layouts_have_equal_bytes(void) {
+    strip_layout_t a, b;
+    config_parse_tiles(&g_config, "cpu:both,memory:number");
+    memset(&a, 0x55, sizeof a);
+    memset(&b, 0xaa, sizeof b);
+    strip_layout(&g_config, &g_mac, &a);
+    strip_layout(&g_config, &g_mac, &b);
+    CHECK(!memcmp(&a, &b, sizeof a));
+}
+
 static void missing_hardware_has_no_tile(void) {
     g_mac.has_battery = g_mac.has_gpu = 0;
     CHECK(layout(kAll).tiles == 6);
@@ -100,6 +111,7 @@ int main(void) {
     demo_snapshot(&g_mac);
     demo_history();
     RUN(tiles_stand_side_by_side);
+    RUN(equal_layouts_have_equal_bytes);
     RUN(missing_hardware_has_no_tile);
     RUN(only_changes_are_drawn);
     RUN(updates_add_up_to_the_whole_picture);

@@ -17,6 +17,7 @@
 #define BUSY 0.15f          // of all cores; from here on we want to know who it is
 #define QUIET 0.10f
 #define APPS_PERIOD 2       // seconds
+#define GPU_IDLE 0.03f
 #define SECOND_LOOK 0.25    // the first reading of a rate is only a start; do not make people wait for the second
 
 static os_unfair_lock g_lock = OS_UNFAIR_LOCK_INIT;
@@ -81,6 +82,12 @@ void engine_plan(const config_t *c, int visible, int page, int low_power, uint16
     case M_POWER: period[SRC_FANS] = 4; period[SRC_POWER_DETAIL] = 60; break;
     default: break;
     }
+}
+
+// Asking for the GPU's load costs more than everything else the tiles need. While it has
+// nothing to do, every other beat will do.
+int engine_gpu_may_rest(float load, int period, double since_read) {
+    return period <= 5 && load < GPU_IDLE && since_read < 1.5 * period;
 }
 
 static void replan(double now) {
@@ -200,6 +207,7 @@ double engine_step(double now, double unix_now) {
     os_unfair_lock_unlock(&g_lock);
 
     unsigned due = schedule_due(&g_schedule, now) | sampler_news();
+    if (g_page < 0 && engine_gpu_may_rest(g_latest.gpu, g_schedule.period[SRC_GPU], now - g_read[SRC_GPU])) due &= ~SOURCE(SRC_GPU);
     int apps_due = g_page >= 0 && now >= g_apps_at;
     if (apps_due && g_apps_round == 1 && g_page == M_CPU) due |= SOURCE(SRC_CORES);
     unsigned done = due ? sampler_collect(due, now, &g_latest) : 0;

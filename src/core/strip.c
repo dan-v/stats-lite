@@ -27,7 +27,7 @@ static float tile_width(metric_t m, style_t style) {
 
 void strip_layout(const config_t *c, const snapshot_t *s, strip_layout_t *out) {
     float x = MARGIN;
-    out->tiles = 0;
+    memset(out, 0, sizeof *out);  // layouts are compared as a whole
     for (int i = 0; i < c->tiles; i++) {
         metric_t m = c->tile[i].metric;
         if ((m == M_BATTERY && !s->has_battery) || (m == M_GPU && !s->has_gpu)) continue;

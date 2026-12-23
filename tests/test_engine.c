@@ -188,6 +188,14 @@ static void alerts_fire_once_and_only_if_wanted(void) {
     engine_conditions(0, 0);
 }
 
+static void an_idle_gpu_is_read_every_other_beat(void) {
+    CHECK(engine_gpu_may_rest(0, 2, 2.0));
+    CHECK(!engine_gpu_may_rest(0, 2, 4.0));
+    CHECK(!engine_gpu_may_rest(0.2f, 2, 2.0));  // busy: every beat
+    CHECK(!engine_gpu_may_rest(0, 30, 30.0));   // rare enough already
+    CHECK(!engine_gpu_may_rest(0, 2, 1e9));     // never read so far
+}
+
 static void every_alert_has_words(void) {
     for (int i = 0; i < A_COUNT; i++) {
         char title[64] = "", text[128] = "";
@@ -209,6 +217,7 @@ int main(void) {
     RUN(news_is_read_at_once);
     RUN(a_busy_minute_is_attributed);
     RUN(alerts_fire_once_and_only_if_wanted);
+    RUN(an_idle_gpu_is_read_every_other_beat);
     RUN(every_alert_has_words);
     engine_close();
     return report();
