@@ -64,14 +64,14 @@ The engine on the real clock (`bench engine`), without AppKit and Core Animation
 | panel, Memory, Disk and Power pages | 1.0 to 1.9 M | 1.1 to 1.3 |
 | panel, CPU page | 2.0 and 2.3 M | 1.1 |
 | panel, Network page | 4.2 and 7.8 M | 1.1 |
-| hidden | 0.002 M | 0.1 |
+| hidden, over 2 minutes | 0.02 M | 0.02 |
 
 A minute like this holds one look at every process while the CPU is busy, which is most of the first row. The Network page depends on how many connections are open: asking the kernel about 65 of them costs 4.7 million.
 
 ## Compare two builds
 
 ```sh
-make bench                                  # the core without the app, about 90 s
+make bench                                  # the core without the app, about 3 minutes
 bench/compare.sh old.app new.app            # two builds of the app, in turns
 ```
 

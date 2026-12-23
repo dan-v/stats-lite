@@ -7,7 +7,7 @@
 #   make leaks      what the tests, the core on this Mac and the app leave behind (about 2 min)
 #   make pictures   docs/*.png, from invented data
 #   make check      our readings next to those of Apple's own tools (about a minute)
-#   make bench      what the core costs, without the app (about 90 s)
+#   make bench      what the core costs, without the app (about 3 minutes)
 BUILD    ?= build
 APP      := $(BUILD)/StatsLite.app
 BIN      := $(APP)/Contents/MacOS/StatsLite

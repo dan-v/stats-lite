@@ -36,6 +36,8 @@ Requires macOS 13 or later on Apple silicon.
 
 Download `StatsLite.zip` from [Releases](https://github.com/dan-v/stats-lite/releases), unzip it and move `Stats Lite.app` to Applications. The app is not notarized, so macOS blocks the first launch: allow it under System Settings → Privacy & Security → Open Anyway.
 
+Coming from 0.1.0, the history starts anew. The clock and Bluetooth tiles are gone, and there is one update rate instead of one for each tile.
+
 To build it with the Xcode Command Line Tools:
 
 ```sh
@@ -47,13 +49,7 @@ With an SDK older than macOS 26 the panel gets the older translucent background 
 
 ## What it costs
 
-On an M1 Pro, with CPU, GPU and memory as numbers with graphs, updated every 2 seconds:
-
-| | Instructions | Wake-ups | Memory |
-|---|---|---|---|
-| In the menu bar | 0.12 to 0.19 million/s | 0.3 to 0.5/s | 12 MB |
-| Panel open on the CPU page | 5.5 to 5.9 million/s | 1.6 to 1.8/s | 23 MB |
-| Hidden, locked or asleep (without the app around it) | 0.004 million/s | about one reading a minute | |
+On an M1 Pro, with CPU and memory as numbers, updated every 2 seconds, the app averages 0.57 million instructions a second, 0.26 mW and 14 MB. While the item is hidden, the screen locked or the Mac asleep, it reads about once a minute at most.
 
 One core of that machine retires billions of instructions a second.
 

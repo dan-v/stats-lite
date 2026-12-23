@@ -2,7 +2,7 @@
 // every state on the real clock.
 //
 //   bench ops               one reading of every source, one drawing of everything
-//   bench engine [seconds]  the engine, so many seconds in each state (8)
+//   bench engine [seconds]  the engine, so many seconds in each state (8), more in the quiet ones
 #include "demo.h"
 #include "engine.h"
 #include "history.h"
@@ -130,7 +130,7 @@ static void engine(double seconds) {
         snprintf(name, sizeof name, "panel, %s", metric_name((metric_t)page));
         measure(name, 1, page, seconds);
     }
-    measure("menu bar hidden", 0, -1, seconds);
+    measure("menu bar hidden", 0, -1, seconds * 15);  // it reads once a minute
 }
 
 int main(int argc, char **argv) {
