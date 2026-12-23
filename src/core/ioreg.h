@@ -3,6 +3,7 @@
 // directly and the reply is scanned in place. If a reply ever looks unfamiliar, this
 // switches to the public API for good.
 #pragma once
+#include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -22,6 +23,9 @@ int ioreg_numbers(io_registry_entry_t entry, const char *property, const ioreg_k
 // Adds up every number stored under `key` in the property, at any depth. Returns how many
 // there were, -1 on error.
 int ioreg_sum(io_registry_entry_t entry, const char *property, ioreg_key_t key, int64_t *sum);
+
+// The string, or as many of its characters as fit. Empty if it is none.
+void ioreg_text(CFTypeRef string, char *out, size_t cap);
 
 int ioreg_fast(void);  // 0 after falling back to the public API
 

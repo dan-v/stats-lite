@@ -7,6 +7,7 @@
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/ps/IOPowerSources.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/sysctl.h>
 
@@ -76,35 +77,37 @@ static const char *const kGpuKeys[] = {
 };
 #define GENERATIONS 6
 
-typedef struct { sensor_t s[4]; int n, tried; } probe_t;
+#define PROBES 4
+typedef struct { sensor_t s[PROBES]; int n, tried; } probe_t;
 
 static int plausible(float celsius) { return celsius > 5 && celsius < 125; }
 
 // Up to `want` sensors that work, spread evenly over the list. A handful is within a
-// degree of the average of all of them, for a fraction of the round trips.
-static int pick(probe_t *p, const char *keys, int want) {
-    int total = (int)strlen(keys) / 4;
-    p->n = 0;
+// degree of the average of all of them, for a fraction of the round trips. What the probe
+// has stays unless these are more.
+static void pick(probe_t *p, const char *keys, int want) {
+    int total = (int)strlen(keys) / 4, n = 0;
+    sensor_t found[PROBES];
     for (int k = 0; k < want; k++)
         for (int i = k * total / want; i < (k + 1) * total / want; i++) {
             sensor_t s = smc_find(keys + i * 4);
             if (!s.key || !plausible(smc_read(s))) continue;
-            p->s[p->n++] = s;
+            found[n++] = s;
             break;
         }
-    return p->n;
+    if (n > p->n) memcpy(p->s, found, (size_t)n * sizeof *found), p->n = n;
 }
 
-#define TRIES 20
+#define TRIES 20  // in a row, and then every so often
+#define TRY_AGAIN 32
 
 static float temperature(probe_t *p, const char *const keys[], int want) {
-    if (!p->n && p->tried < TRIES) {  // a sleeping sensor reads 0
-        p->tried++;
+    if (p->n < want && (p->tried++ < TRIES || p->tried % TRY_AGAIN == 0)) {  // a sleeping sensor reads 0
         char brand[64] = "";
         size_t size = sizeof brand;
         sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0);
         const char *m = strstr(brand, "Apple M");
-        int generation = m ? m[7] - '1' : -1;  // an unknown chip: whatever list fits
+        int generation = m ? atoi(m + 7) - 1 : -1;  // an unknown chip: whatever list fits
         if (generation >= 0 && generation < GENERATIONS) pick(p, keys[generation], want);
         else for (int g = GENERATIONS - 1; g >= 0 && p->n < 2; g--) pick(p, keys[g], want);
     }
@@ -131,9 +134,13 @@ int power_watts(snapshot_t *s) {
     // PSTR is the whole Mac. A Mac Studio with M5 Ultra is said to report 0 there, and in PDTR;
     // the last one includes charging, so it is not for laptops.
     static const char *const kTotal[] = {"PSTR", "PDTR", "PD0R"};
-    static sensor_t total;
-    s->watts = smc_read(total);
-    for (int i = 0; s->watts <= 0 && i < (s->has_battery ? 1 : 3); i++) s->watts = smc_read(total = smc_find(kTotal[i]));
+    static sensor_t total[3];
+    static int looked;
+    for (int i = 0; !looked && i < 3; i++) total[i] = smc_find(kTotal[i]);
+    looked = 1;
+    s->watts = 0;
+    // From the first one every time: a single 0, on waking for example, must not switch to another for good.
+    for (int i = 0; s->watts <= 0 && i < (s->has_battery ? 1 : 3); i++) s->watts = smc_read(total[i]);
     return s->watts > 0;
 }
 
@@ -199,8 +206,8 @@ int power_battery(snapshot_t *s) {
 }
 
 static void add_accessory(snapshot_t *s, CFTypeRef name, float charge) {
-    char text[sizeof s->accessory[0].name] = "";
-    if (name && CFGetTypeID(name) == CFStringGetTypeID()) CFStringGetCString(name, text, sizeof text, kCFStringEncodingUTF8);
+    char text[sizeof s->accessory[0].name];
+    ioreg_text(name, text, sizeof text);
     if (!text[0] || charge < 0 || charge > 1 || s->accessories == MAX_ACCESSORIES) return;
     for (int i = 0; i < s->accessories; i++)
         if (!strcmp(s->accessory[i].name, text)) return;  // some devices are listed in both places

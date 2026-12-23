@@ -215,10 +215,6 @@ static int estimate_purgeable(void) {
 // ---- Network -------------------------------------------------------------------------
 static int g_network_changed = 1;
 
-static void copy_string(CFTypeRef v, char *out, size_t cap) {
-    if (!v || CFGetTypeID(v) != CFStringGetTypeID() || !CFStringGetCString(v, out, (CFIndex)cap, kCFStringEncodingUTF8)) out[0] = 0;
-}
-
 static CFDictionaryRef network_state(const char *before, const char *id, const char *after) {
     CFStringRef key = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s%s%s"), before, id, after);
     CFPropertyListRef v = SCDynamicStoreCopyValue(NULL, key);
@@ -234,16 +230,16 @@ static unsigned find_interface(snapshot_t *s) {
     CFDictionaryRef d = network_state("State:/Network/Global/", "", "IPv4");
     if (!d) d = network_state("State:/Network/Global/", "", "IPv6");
     if (!d) return 0;
-    copy_string(CFDictionaryGetValue(d, CFSTR("PrimaryInterface")), s->interface, sizeof s->interface);
-    copy_string(CFDictionaryGetValue(d, CFSTR("PrimaryService")), service, sizeof service);
+    ioreg_text(CFDictionaryGetValue(d, CFSTR("PrimaryInterface")), s->interface, sizeof s->interface);
+    ioreg_text(CFDictionaryGetValue(d, CFSTR("PrimaryService")), service, sizeof service);
     CFRelease(d);
     if ((d = network_state("Setup:/Network/Service/", service, "/Interface"))) {
-        copy_string(CFDictionaryGetValue(d, CFSTR("UserDefinedName")), s->network, sizeof s->network);
+        ioreg_text(CFDictionaryGetValue(d, CFSTR("UserDefinedName")), s->network, sizeof s->network);
         CFRelease(d);
     }
     if ((d = network_state("State:/Network/Interface/", s->interface, "/IPv4"))) {
         CFArrayRef list = CFDictionaryGetValue(d, CFSTR("Addresses"));
-        if (list && CFGetTypeID(list) == CFArrayGetTypeID() && CFArrayGetCount(list)) copy_string(CFArrayGetValueAtIndex(list, 0), s->address, sizeof s->address);
+        if (list && CFGetTypeID(list) == CFArrayGetTypeID() && CFArrayGetCount(list)) ioreg_text(CFArrayGetValueAtIndex(list, 0), s->address, sizeof s->address);
         CFRelease(d);
     }
     return if_nametoindex(s->interface);
@@ -303,11 +299,11 @@ unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
     READ(SRC_DISK, read_disk(now, s));
     READ(SRC_DISK_SPACE, read_disk_space(s));
     READ(SRC_PURGEABLE, estimate_purgeable());
+    READ(SRC_BATTERY, power_battery(s));  // before the watts: which sensor to trust depends on it
     READ(SRC_WATTS, power_watts(s));
     READ(SRC_CPU_TEMP, power_cpu_temp(s));
     READ(SRC_GPU_TEMP, power_gpu_temp(s));
     READ(SRC_FANS, power_fans(s));
-    READ(SRC_BATTERY, power_battery(s));
     READ(SRC_POWER_DETAIL, power_detail(s));
 #undef READ
     return done;

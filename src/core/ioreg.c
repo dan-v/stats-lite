@@ -244,3 +244,10 @@ int ioreg_sum(io_registry_entry_t entry, const char *prop, ioreg_key_t key, int6
     *sum = 0;
     return collect(entry, prop, &key, 1, 1, sum);
 }
+
+void ioreg_text(CFTypeRef v, char *out, size_t cap) {  // CFStringGetCString gives nothing at all when it is too long
+    CFIndex used = 0;
+    if (v && CFGetTypeID(v) == CFStringGetTypeID())
+        CFStringGetBytes(v, CFRangeMake(0, CFStringGetLength(v)), kCFStringEncodingUTF8, 0, false, (UInt8 *)out, (CFIndex)cap - 1, &used);
+    out[used] = 0;
+}
