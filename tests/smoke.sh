@@ -28,7 +28,8 @@ if ! kill -0 "$pid" 2>/dev/null; then
     exit 1
 fi
 ps -o rss=,time= -p "$pid" | awk '{print "Running, " int($1 / 1024) " MB resident, " $2 " of CPU time"}'
-if ! leaks "$pid" >"$work/leaks" 2>&1; then
+# macOS 26 drops connections of its own when its shortcuts service is not running, as in CI.
+if ! leaks --exclude='-[LNProcessInstanceRegistryClient makeXPCConnection]' "$pid" >"$work/leaks" 2>&1; then
     cat "$work/leaks"
     exit 1
 fi
