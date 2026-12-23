@@ -239,6 +239,29 @@ static void exited_children_count_for_who_started_them(void) {
     busiest(70.0f / 60, "Music", 1);
 }
 
+static void nobody_uses_more_than_the_whole_machine(void) {
+    start();
+    char name[APP_NAME];
+    float c = 0, most = 0;
+    fake_t *steady = add(8, "Steady", JOB_OWN), *late = add(41, "Late", JOB_OWN);
+    for (int i = 0; i < 24; i++) {  // the second one starts working while it is not looked at
+        g_now += 60;
+        steady->use.cpu += 60, late->use.cpu += i >= 9 ? 24 : 0;
+        if (apps_busiest(g_now, i >= 9 ? 1.4f : 1, name, sizeof name, &c)) most = fmaxf(most, c);
+    }
+    CHECK(most <= 1.41f);
+}
+
+static void a_burst_on_the_disk_ends(void) {
+    start();
+    fake_t *a = add(10, "A", JOB_OWN);
+    for (int i = 0; i < 4; i++) top(BY_DISK, 0);
+    int shown = 0;
+    a->use.read += 4e6;
+    for (int i = 0; i < 16; i++) shown += top(BY_DISK, 0);
+    CHECK(shown <= 1);
+}
+
 static void nothing_is_left_after_closing(void) {
     CHECK(apps_bytes() > 0);
     apps_close();
@@ -256,6 +279,8 @@ int main(void) {
     RUN(a_helpers_row_stands_for_its_app);
     RUN(naming_the_busiest_keeps_the_watts);
     RUN(exited_children_count_for_who_started_them);
+    RUN(nobody_uses_more_than_the_whole_machine);
+    RUN(a_burst_on_the_disk_ends);
     RUN(nothing_is_left_after_closing);
     return report();
 }

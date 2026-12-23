@@ -1,5 +1,7 @@
 #include "processes.h"
 
+#include "format.h"
+
 #include <libproc.h>
 #include <mach/mach_time.h>
 #include <string.h>
@@ -67,15 +69,6 @@ pid_t process_responsible(pid_t pid) {
 }
 
 // ---- Names ---------------------------------------------------------------------------
-static void copy(char *out, size_t cap, const char *s, size_t n) {  // never cuts a character in two
-    if (n >= cap) {
-        n = cap - 1;
-        while (n && ((unsigned char)s[n] & 0xc0) == 0x80) n--;
-    }
-    memcpy(out, s, n);
-    out[n] = 0;
-}
-
 int looks_like_version(const char *s) {
     s += *s == 'v';
     return *s >= '0' && *s <= '9' && strspn(s, "0123456789.-_") == strlen(s);
@@ -86,7 +79,7 @@ path_kind_t name_from_path(const char *path, char *out, size_t cap) {
     if (app) {
         const char *name = app, *inside = app + 5;
         while (name > path && name[-1] != '/') name--;
-        copy(out, cap, name, (size_t)(app - name));
+        fmt_name(out, cap, name, (size_t)(app - name));
         return !strncmp(inside, "Contents/MacOS/", 15) && !strchr(inside + 15, '/') ? PATH_APP : PATH_APP_HELPER;
     }
     // The file name, or, where that is only a version, the folder that says more:
@@ -94,7 +87,7 @@ path_kind_t name_from_path(const char *path, char *out, size_t cap) {
     const char *end = path + strlen(path), *name = end;
     for (;;) {
         while (name > path && name[-1] != '/') name--;
-        copy(out, cap, name, (size_t)(end - name));
+        fmt_name(out, cap, name, (size_t)(end - name));
         if (name <= path + 1 || !(looks_like_version(out) || !strcasecmp(out, "versions") || !strcmp(out, "bin") || !strcmp(out, "current"))) break;
         end = --name;
     }

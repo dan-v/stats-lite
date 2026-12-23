@@ -4,6 +4,7 @@
 #   make dev        the same under a bundle ID of its own: other settings, history and login item
 #   make test       unit tests, under the address and undefined behavior sanitizers
 #   make pictures   docs/*.png, from invented data
+#   make check      our readings next to those of Apple's own tools (about a minute)
 #   make bench      what the core costs, without the app (about 90 s)
 BUILD    ?= build
 APP      := $(BUILD)/StatsLite.app
@@ -67,6 +68,9 @@ build/tests/test_%: tests/test_%.c build/tests/libcore.a tests/test.h tools/demo
 
 .SECONDARY:
 
+check:
+	tools/check.sh
+
 bench: build/bench
 	./build/bench ops
 	./build/bench engine
@@ -85,4 +89,4 @@ build/snapshot: tools/snapshot.c tools/demo.c $(CORE) src/core/*.h tools/demo.h 
 clean:
 	rm -rf build
 
-.PHONY: all install dev test bench pictures clean
+.PHONY: all install dev test check bench pictures clean

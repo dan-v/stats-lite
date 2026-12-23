@@ -94,8 +94,9 @@ static void read_process(process_t *p, double now, int energy) {
     if (p->t > 0 && dt > 0) {
         double cpu = MAX(u.cpu - p->last.cpu, 0);
         p->cores = (float)(cpu / dt);
-        p->used += (float)cpu;
-        p->children += (float)MAX(u.children - p->last.children, 0);
+        double part = g_since > 0 ? MIN((now - g_since) / dt, 1) : 1;  // of it since apps_busiest
+        p->used += (float)(cpu * part);
+        p->children += (float)(MAX(u.children - p->last.children, 0) * part);
         p->watts = p->last.energy > 0 ? (float)(MAX(u.energy - p->last.energy, 0) / dt) : 0;
         p->in = (float)(MAX(u.read - p->last.read, 0) / dt);
         p->out = (float)(MAX(u.written - p->last.written, 0) / dt);
@@ -116,7 +117,7 @@ static void refresh(double now, float busy, int read, int energy) {
     if (read) {
         for (int i = 0; i < g_count; i++) {
             process_t *p = &g_process[i];
-            if (all || p->kind == UNKNOWN || p->cores >= ACTIVE || (g_round + (unsigned)p->pid) % TURN == 0) read_process(p, now, energy);
+            if (all || p->kind == UNKNOWN || p->cores >= ACTIVE || p->in + p->out > 0 || (g_round + (unsigned)p->pid) % TURN == 0) read_process(p, now, energy);
         }
         float gap = unexplained(busy);
         if (!all && gap > g_gap + MAX(UNEXPLAINED, busy * UNEXPLAINED_PART)) {

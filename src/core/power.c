@@ -128,10 +128,13 @@ int power_gpu_temp(snapshot_t *s) {
 }
 
 int power_watts(snapshot_t *s) {
+    // PSTR is the whole Mac. A Mac Studio with M5 Ultra is said to report 0 there, and in PDTR;
+    // the last one includes charging, so it is not for laptops.
+    static const char *const kTotal[] = {"PSTR", "PDTR", "PD0R"};
     static sensor_t total;
-    static int tried;
-    if (!tried) tried = 1, total = smc_find("PSTR");
-    return (s->watts = smc_read(total)) > 0;
+    s->watts = smc_read(total);
+    for (int i = 0; s->watts <= 0 && i < (s->has_battery ? 1 : 3); i++) s->watts = smc_read(total = smc_find(kTotal[i]));
+    return s->watts > 0;
 }
 
 int power_fans(snapshot_t *s) {

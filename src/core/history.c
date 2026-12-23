@@ -1,5 +1,7 @@
 #include "history.h"
 
+#include "format.h"
+
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
@@ -322,7 +324,7 @@ double history_total(series_t s, double from_unix, double to_unix) {
 void history_set_top(double unix_time, const char *name, float cores) {
     if (!g_file) return;
     slot_t *s = slot_for((uint32_t)(unix_time / 60));
-    strlcpy(s->top, name, sizeof s->top);
+    fmt_name(s->top, sizeof s->top, name, strlen(name));
     s->top_cores = (half_t)cores;
 }
 

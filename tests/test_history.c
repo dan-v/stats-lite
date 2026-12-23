@@ -390,6 +390,16 @@ static void the_top_app_used_the_most_in_all(void) {
     history_close();
 }
 
+static void names_are_cut_between_characters(void) {
+    char name[64];
+    float cores;
+    history_open(NULL);
+    history_set_top(UNIX, "\u041a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e\u0440", 1);  // 22 bytes, one too many
+    CHECK(history_top(UNIX, UNIX, name, sizeof name, &cores));
+    CHECK_STR(name, "\u041a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e");
+    history_close();
+}
+
 int main(void) {
     close(mkstemp(g_path));
     RUN(live_values_line_up);
@@ -401,6 +411,7 @@ int main(void) {
     RUN(a_second_copy_gets_memory_only);
     RUN(a_damaged_file_starts_over);
     RUN(long_names_are_cut);
+    RUN(names_are_cut_between_characters);
     RUN(only_measured_seconds_count);
     RUN(a_relaunch_continues_the_minute);
     RUN(slow_readings_count_in_full);

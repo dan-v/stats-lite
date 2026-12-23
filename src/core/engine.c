@@ -89,7 +89,8 @@ int engine_gpu_may_rest(float load, int period, double since_read) {
     return period <= 5 && load < GPU_IDLE && since_read < 1.5 * period;
 }
 
-static int disk_low(void) { return g_latest.disk_total && (double)g_latest.disk_free < 0.12 * (double)g_latest.disk_total; }
+// With some slack, or a disk right at the limit would be asked for an estimate over and over.
+static int disk_low(void) { return g_latest.disk_total && (double)g_latest.disk_free < (g_disk_low ? 0.14 : 0.12) * (double)g_latest.disk_total; }
 
 static void replan(double now) {
     uint16_t period[SRC_COUNT];

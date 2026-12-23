@@ -3,6 +3,15 @@
 #include <math.h>
 #include <string.h>
 
+void fmt_name(char *out, size_t cap, const char *s, size_t n) {
+    if (n >= cap) {
+        n = cap - 1;
+        while (n && ((unsigned char)s[n] & 0xc0) == 0x80) n--;
+    }
+    memcpy(out, s, n);
+    out[n] = 0;
+}
+
 static char *put_text(char *p, const char *s) {
     while (*s) *p++ = *s++;
     *p = 0;

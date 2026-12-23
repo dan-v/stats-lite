@@ -14,7 +14,9 @@ void sampler_init(snapshot_t *s) { *s = g_mac; }
 unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
     (void)now;
     for (int i = 0; i < SRC_COUNT; i++) g_reads[i] += sources >> i & 1;
+    int pressure = s->mem_pressure;
     *s = g_mac;
+    if (!(sources & SOURCE(SRC_MEMORY))) s->mem_pressure = pressure;
     return sources;
 }
 unsigned sampler_news(void) { unsigned n = g_news; g_news = 0; return n; }
@@ -285,6 +287,48 @@ static void every_alert_has_words(void) {
     }
 }
 
+// ---- What must not happen ----------------------------------------------------------------
+static void one_reading_is_not_memory_running_out(void) {
+    reset(1u << A_MEMORY);
+    config_t c = engine_lock()->config;
+    engine_unlock();
+    config_parse_tiles(&c, "cpu:both");  // so memory is read every 30 s only
+    engine_configure(&c);
+    run(60);
+    g_now = ceil(g_now / 30) * 30 - 0.5;
+    g_mac.mem_pressure = 4;
+    run(1);
+    g_mac.mem_pressure = 1;
+    run(60);
+    CHECK(!g_alerts[A_MEMORY]);
+}
+
+static void an_alert_switched_on_late_still_comes(void) {
+    reset(0);
+    g_mac.battery = 0.1f, g_mac.plugged_in = 0;
+    run(60);
+    config_t c = engine_lock()->config;
+    engine_unlock();
+    c.alerts = 1u << A_BATTERY;
+    engine_configure(&c);
+    run(60);
+    CHECK(g_alerts[A_BATTERY] == 1);
+    g_mac.battery = 0.8f, g_mac.plugged_in = 1;
+    run(120);
+}
+
+static void a_disk_at_the_limit_is_asked_once(void) {  // the estimate is expensive
+    reset(0);
+    engine_watch(1, M_CPU);
+    run(10);
+    g_reads[SRC_PURGEABLE] = 0;
+    for (int i = 0; i < 30; i++) g_mac.disk_free = i & 1 ? 13 : 11, run(2);
+    CHECK(g_reads[SRC_PURGEABLE] == 1);
+    g_mac.disk_free = 50;
+    engine_watch(1, -1);
+    run(120);
+}
+
 int main(void) {
     g_mac = (snapshot_t){.cores = 10, .cpu = 0.02f, .has_gpu = 1, .mem_total = 100, .mem_used = 50, .mem_pressure = 1, .disk_total = 100, .disk_free = 50,
                          .has_battery = 1, .battery = 0.8f, .plugged_in = 1, .battery_minutes = -1};
@@ -305,6 +349,9 @@ int main(void) {
     RUN(a_resting_gpu_leaves_no_gap);
     RUN(one_stuck_program_is_named);
     RUN(every_alert_has_words);
+    RUN(one_reading_is_not_memory_running_out);
+    RUN(an_alert_switched_on_late_still_comes);
+    RUN(a_disk_at_the_limit_is_asked_once);
     engine_close();
     return report();
 }
