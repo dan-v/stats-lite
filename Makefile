@@ -16,8 +16,7 @@ APPSRC   := $(wildcard src/app/*.m)
 ARCH     ?= arm64
 STRIP    ?= strip -x
 MINOS    := 13.0
-DEV      ?= 0
-CFLAGS   := $(EXTRA) -DLITE_DEV=$(DEV) -arch $(ARCH) -mmacosx-version-min=$(MINOS) -O3 -flto -fvisibility=hidden -fno-common \
+CFLAGS   := $(EXTRA) -Isrc/core -arch $(ARCH) -mmacosx-version-min=$(MINOS) -O3 -flto -fvisibility=hidden -fno-common \
             -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fstack-protector-strong
 OBJCFLAGS:= $(CFLAGS) -fobjc-arc
 FRAMEWORKS := -framework AppKit -framework QuartzCore -framework CoreText -framework IOKit \
