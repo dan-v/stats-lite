@@ -21,7 +21,7 @@ typedef struct {
 } state_t;
 
 typedef struct {
-    void (*updated)(unsigned sources);  // after every step that read something, on the engine's thread
+    void (*updated)(void);  // after every step that read something, on the engine's thread
     void (*alert)(alert_t kind, const char *title, const char *text);
 } engine_events_t;
 

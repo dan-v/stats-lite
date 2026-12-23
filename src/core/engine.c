@@ -277,7 +277,7 @@ double engine_step(double now, double unix_now) {
     if (look) attribute(now, unix_now);
     if (g_page < 0) g_culprit.asking ? apps_pause() : apps_close();
     watch(done, now, unix_now);
-    if ((done || apps_due) && g_events.updated) g_events.updated(done);
+    if ((done || apps_due) && g_events.updated) g_events.updated();
 
     double wait = schedule_wait(&g_schedule, now);
     if (g_page >= 0) wait = MIN(wait, MAX(g_apps_at - now, 0));

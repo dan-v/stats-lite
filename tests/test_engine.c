@@ -44,7 +44,7 @@ static double g_now = 1000.3;
 static int g_updates, g_alerts[A_COUNT];
 static char g_title[64], g_text[128];
 
-static void updated(unsigned sources) { (void)sources; g_updates++; }
+static void updated(void) { g_updates++; }
 static void alert(alert_t kind, const char *title, const char *text) {
     g_alerts[kind]++;
     strlcpy(g_title, title, sizeof g_title);

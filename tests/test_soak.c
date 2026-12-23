@@ -419,7 +419,7 @@ static void change_settings(void) {
 }
 
 static char g_path[] = "/tmp/statslite-soak-XXXXXX";
-static void updated(unsigned sources) { (void)sources; }
+static void updated(void) {}
 
 static void start_engine(void) {
     engine_init(&g_config, g_path, (engine_events_t){updated, alert});

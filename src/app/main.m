@@ -23,7 +23,7 @@ static _Atomic int g_seen, g_open;  // for the engine's thread: is the item visi
 // ---- What the engine has to say, on its thread -----------------------------------------
 static int open_page(void) { return g_panel ? g_panel.page : -1; }
 
-static void updated(unsigned sources) {
+static void updated(void) {
     @autoreleasepool {
         if (g_seen) [g_item draw];
         if (g_open) dispatch_async(dispatch_get_main_queue(), ^{ [g_panel refresh]; });

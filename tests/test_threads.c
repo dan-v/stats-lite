@@ -37,8 +37,7 @@ static sheet_t g_sheet;
 static strip_layout_t g_layout;
 static _Atomic int g_updates, g_over, g_steps_over;
 
-static void updated(unsigned sources) {  // as StatusItem does
-    (void)sources;
+static void updated(void) {  // as StatusItem does
     const state_t *s = engine_lock();
     strip_draw(&g_sheet, &g_layout, &s->config, &s->snapshot, s->now, 0);
     engine_unlock();

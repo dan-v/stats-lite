@@ -33,8 +33,7 @@ static void draw_panel(const state_t *s, int whole) {  // or only what changed
     sheet_end(&g_panel);
 }
 
-static inline void draw_app(unsigned sources) {  // for engine_events_t
-    (void)sources;
+static inline void draw_app(void) {  // for engine_events_t
     const state_t *s = engine_lock();
     draw_strip(s);
     if (s->page >= 0) draw_panel(s, 0);
