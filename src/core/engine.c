@@ -15,8 +15,8 @@
 #include <sys/param.h>
 #include <time.h>
 
-#define LONG_GAP 150         // seconds between two steps: the Mac has slept
-#define SOONEST 0.2          // seconds between two readings of a rate, see sampler.c
+#define LONG_GAP 150        // seconds between two steps: the Mac has slept
+#define SOONEST 0.2         // seconds between two readings of a rate, see sampler.c
 #define APPS_PERIOD 2       // seconds
 #define GPU_IDLE 0.03f
 #define CPU_JUMP 0.05f      // the GPU may have work as well
@@ -216,6 +216,48 @@ static void wake_up(void) {
     g_read[SRC_CPU] = 0;
 }
 
+// Reads what is due. Returns the sources that have a value; `asked` is those that were read.
+static unsigned collect(double now, int apps_due, unsigned *asked) {
+    unsigned due = schedule_due(&g_schedule, now) | sampler_news();
+    if (g_read[SRC_PURGEABLE] > 0 && now - g_read[SRC_PURGEABLE] < (g_page == M_DISK ? 500 : 3500)) due &= ~SOURCE(SRC_PURGEABLE);  // however often the page is opened
+    if (apps_due && g_apps_round == 1 && g_page == M_CPU) due |= SOURCE(SRC_CORES);
+    unsigned rest = gpu_may_rest(now) ? due & SOURCE(SRC_GPU) : 0;
+    due &= ~rest;
+    unsigned done = due ? sampler_collect(due, now, &g_latest) : 0;
+    if (rest && g_latest.cpu > g_gpu_cpu + CPU_JUMP) due |= rest, done |= sampler_collect(rest, now, &g_latest);
+    g_gpu_cpu = MIN(g_gpu_cpu, g_latest.cpu);
+    if (done & SOURCE(SRC_GPU)) note_gpu(now);
+    g_good = (g_good & ~due) | done;
+    *asked = due;
+    // A resting GPU keeps its last value, and so does the temperature between two readings, or
+    // their graphs would have a gap at the end.
+    if (g_schedule.period[SRC_CPU_TEMP] <= 10) rest |= SOURCE(SRC_CPU_TEMP);
+    return done | (rest & ~due & g_good);
+}
+
+static int rank_apps(double now, app_t app[APP_ROWS]) {
+    double busy = g_load_span > 0 ? g_load / g_load_span : g_latest.cpu * g_latest.cores;
+    int apps = apps_top((usage_t)g_page, now, (float)busy, g_latest.gpu, app, APP_ROWS);
+    g_load = g_load_span = 0;
+    g_apps_at = g_apps_round++ == 0 ? now + SECOND_LOOK : (floor(now / APPS_PERIOD) + 1) * APPS_PERIOD;
+    return apps;
+}
+
+static void publish(unsigned done, double now, double unix_now, const app_t app[APP_ROWS], int apps) {  // apps < 0: as before
+    os_unfair_lock_lock(&g_lock);
+    if (disk_low() != g_disk_low) g_wish.changed = 1;  // time to ask what could be freed
+    record(done, now, unix_now);
+    g_state.now = now;
+    g_state.unix_now = unix_now;
+    g_state.snapshot = g_latest;
+    if (apps >= 0) {
+        memcpy(g_state.app, app, (size_t)apps * sizeof *app);
+        g_state.apps = apps;
+        g_state.apps_ready = apps > 0 || g_apps_round > 1;
+    }
+    os_unfair_lock_unlock(&g_lock);
+}
+
 double engine_step(double now, double unix_now) {
     if (now - g_stepped > LONG_GAP) wake_up();
     g_stepped = now;
@@ -223,46 +265,14 @@ double engine_step(double now, double unix_now) {
     if (g_wish.changed) replan(now);
     os_unfair_lock_unlock(&g_lock);
 
-    unsigned due = schedule_due(&g_schedule, now) | sampler_news();
-    if (g_read[SRC_PURGEABLE] > 0 && now - g_read[SRC_PURGEABLE] < (g_page == M_DISK ? 500 : 3500)) due &= ~SOURCE(SRC_PURGEABLE);  // however often the page is opened
-    unsigned rest = gpu_may_rest(now) ? due & SOURCE(SRC_GPU) : 0;
-    due &= ~rest;
     int apps_due = g_page >= 0 && now >= g_apps_at;
-    if (apps_due && g_apps_round == 1 && g_page == M_CPU) due |= SOURCE(SRC_CORES);
-    unsigned done = due ? sampler_collect(due, now, &g_latest) : 0;
-    if (rest && g_latest.cpu > g_gpu_cpu + CPU_JUMP) due |= rest, done |= sampler_collect(rest, now, &g_latest);
-    g_gpu_cpu = MIN(g_gpu_cpu, g_latest.cpu);
-    if (done & SOURCE(SRC_GPU)) note_gpu(now);
-    g_good = (g_good & ~due) | done;
-    // A resting GPU keeps its last value, and so does the temperature between two readings, or
-    // their graphs would have a gap at the end.
-    if (g_schedule.period[SRC_CPU_TEMP] <= 10) rest |= SOURCE(SRC_CPU_TEMP);
-    done |= rest & ~due & g_good;
+    unsigned asked, done = collect(now, apps_due, &asked);
     int look = done & SOURCE(SRC_CPU) && note_cpu(now, unix_now);
-
     app_t app[APP_ROWS];
-    int apps = 0;
-    if (apps_due) {
-        double busy = g_load_span > 0 ? g_load / g_load_span : g_latest.cpu * g_latest.cores;
-        apps = apps_top((usage_t)g_page, now, (float)busy, g_latest.gpu, app, APP_ROWS);
-        g_load = g_load_span = 0;
-        g_apps_at = g_apps_round++ == 0 ? now + SECOND_LOOK : (floor(now / APPS_PERIOD) + 1) * APPS_PERIOD;
-    }
-
-    os_unfair_lock_lock(&g_lock);
-    if (disk_low() != g_disk_low) g_wish.changed = 1;  // time to ask what could be freed
-    record(done, now, unix_now);
-    g_state.now = now;
-    g_state.unix_now = unix_now;
-    g_state.snapshot = g_latest;
-    if (apps_due) {
-        memcpy(g_state.app, app, (size_t)apps * sizeof *app);
-        g_state.apps = apps;
-        g_state.apps_ready = apps > 0 || g_apps_round > 1;
-    }
-    os_unfair_lock_unlock(&g_lock);
+    int apps = apps_due ? rank_apps(now, app) : -1;
+    publish(done, now, unix_now, app, apps);
     for (int i = 0; i < SRC_COUNT; i++)
-        if (done & SOURCE(i) || (due & SOURCE(i) && starts_over((source_t)i, now))) g_read[i] = now;
+        if (done & SOURCE(i) || (asked & SOURCE(i) && starts_over((source_t)i, now))) g_read[i] = now;
 
     if (look) attribute(now, unix_now);
     if (g_page < 0) g_culprit.asking ? apps_pause() : apps_close();
@@ -289,7 +299,6 @@ static void set_urgency(int urgent) {
 }
 
 static void *run(void *unused) {
-    (void)unused;
     pthread_setname_np("engine");
     set_urgency(0);
     for (int urgent = 0;;) {
@@ -343,24 +352,14 @@ void engine_configure(const config_t *c) {
 }
 
 // macOS repeats itself, and what it repeats is not worth waking the thread for.
-void engine_watch(int visible, int page) {
+static void wish(int *a, int new_a, int *b, int new_b) {
     os_unfair_lock_lock(&g_lock);
-    if (g_wish.visible == visible && g_wish.page == page) {
-        os_unfair_lock_unlock(&g_lock);
-        return;
-    }
-    g_wish.visible = visible;
-    g_wish.page = page;
-    changed();
+    int same = *a == new_a && *b == new_b;
+    *a = new_a;
+    *b = new_b;
+    if (same) os_unfair_lock_unlock(&g_lock);
+    else changed();
 }
 
-void engine_conditions(int low_power_mode, int heat) {
-    os_unfair_lock_lock(&g_lock);
-    if (g_wish.low_power == low_power_mode && g_wish.heat == heat) {
-        os_unfair_lock_unlock(&g_lock);
-        return;
-    }
-    g_wish.low_power = low_power_mode;
-    g_wish.heat = heat;
-    changed();
-}
+void engine_watch(int visible, int page) { wish(&g_wish.visible, visible, &g_wish.page, page); }
+void engine_conditions(int low_power_mode, int heat) { wish(&g_wish.low_power, low_power_mode, &g_wish.heat, heat); }
