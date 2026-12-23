@@ -202,9 +202,10 @@ static void watch(unsigned done, double now, double unix_now) {
         [A_HEAT] = {g_heat >= 2, g_heat < 1, 60},
     };
     for (int i = 0; i < A_COUNT; i++) {
+        if (!(g_alerts & 1u << i)) { g_alert[i] = (alert_state_t){0}; continue; }  // switched on later, it starts afresh
         if (rule[i].source && !(done & rule[i].source)) continue;
         if (!alert_update(&g_alert[i], rule[i].on, rule[i].off, rule[i].hold, now)) continue;
-        if (!g_events.alert || !(g_alerts & 1u << i)) continue;
+        if (!g_events.alert) continue;
         char title[64], text[128], top[APP_NAME] = "";
         float cores = 0;
         if (i == A_CPU) history_top(unix_now - 300, unix_now, top, sizeof top, &cores);

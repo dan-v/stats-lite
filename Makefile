@@ -33,6 +33,11 @@ $(APP): $(BIN) resources/Info.plist
 	plutil -replace CFBundleIdentifier -string $(BUNDLE_ID) $(APP)/Contents/Info.plist
 	codesign --force --sign - --options runtime $(APP)
 
+# Replaces an installed copy. Quit it first, or the old one keeps running.
+install: all
+	rm -rf "/Applications/Stats Lite.app"
+	ditto $(APP) "/Applications/Stats Lite.app"
+
 dev:
 	$(MAKE) BUILD=build/dev BUNDLE_ID=dev.statslite.dev
 
@@ -80,4 +85,4 @@ build/snapshot: tools/snapshot.c tools/demo.c $(CORE) src/core/*.h tools/demo.h 
 clean:
 	rm -rf build
 
-.PHONY: all dev test bench pictures clean
+.PHONY: all install dev test bench pictures clean

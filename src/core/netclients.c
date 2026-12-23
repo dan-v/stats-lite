@@ -78,8 +78,14 @@ static void add_flow(source_t source) {
 
 static void ask(void) {
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    NS.query(g_manager, ^{ dispatch_semaphore_signal(done); });
+    dispatch_retain(done);  // the answer may come after we stopped waiting
+    NS.query(g_manager, ^{
+        if (g_manager) g_started = 1;
+        dispatch_semaphore_signal(done);
+        dispatch_release(done);
+    });
     dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC));
+    dispatch_release(done);
 }
 
 static int report(double dt, net_client_t *out, int max) {
@@ -107,7 +113,6 @@ int net_clients(double now, net_client_t *out, int max) {
         NS.add_tcp(g_manager);
         NS.add_udp(g_manager);
         ask();
-        dispatch_sync(g_queue, ^{ g_started = 1; });
         g_reported = now;
         return 0;
     }

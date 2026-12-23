@@ -72,7 +72,11 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     [self conditionsChanged:nil];
     [self tellEngine];
     engine_start();
-    if (config.alerts) UNUserNotificationCenter.currentNotificationCenter.delegate = self;
+    if (config.alerts) {  // asks only once ever, and mostly the settings have done so
+        UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+        center.delegate = self;
+        [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound completionHandler:^(BOOL granted, NSError *error) {}];
+    }
 }
 
 - (void)applicationWillTerminate:(NSNotification *)n { engine_close(); }

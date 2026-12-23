@@ -95,9 +95,11 @@ static int pick(probe_t *p, const char *keys, int want) {
     return p->n;
 }
 
+#define TRIES 20
+
 static float temperature(probe_t *p, const char *const keys[], int want) {
-    if (!p->tried) {
-        p->tried = 1;
+    if (!p->n && p->tried < TRIES) {  // a sleeping sensor reads 0
+        p->tried++;
         char brand[64] = "";
         size_t size = sizeof brand;
         sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0);

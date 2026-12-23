@@ -39,8 +39,7 @@ Download `StatsLite.zip` from [Releases](https://github.com/dan-v/stats-lite/rel
 To build it with the Xcode Command Line Tools:
 
 ```sh
-make
-cp -R build/StatsLite.app "/Applications/Stats Lite.app"
+make install
 open "/Applications/Stats Lite.app"
 ```
 

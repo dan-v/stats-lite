@@ -7,9 +7,10 @@
 #include "engine.h"
 #include "metric.h"
 
-#define WIDTH 380
+#define WIDTH 420
 #define MARGIN 20
 #define ROW 26
+#define STYLES 240  // the column with the choices
 
 static NSPasteboardType const kRow = @"dev.statslite.row";
 static NSString *const kReleases = @"https://github.com/dan-v/stats-lite/releases";
@@ -29,6 +30,19 @@ static NSTextField *label(NSString *text, CGFloat size, NSColor *color) {
     return l;
 }
 
+@interface OrderTable : NSTableView
+@property (nonatomic, copy) void (^moveSelected)(int step);
+@end
+
+@implementation OrderTable
+- (void)keyDown:(NSEvent *)e {  // Option with an arrow moves the selected row
+    unichar key = e.charactersIgnoringModifiers.length ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
+    int step = key == NSUpArrowFunctionKey ? -1 : key == NSDownArrowFunctionKey ? 1 : 0;
+    if (step && e.modifierFlags & NSEventModifierFlagOption) self.moveSelected(step);
+    else [super keyDown:e];
+}
+@end
+
 @interface SettingsWindow () <NSTableViewDataSource, NSTableViewDelegate>
 @end
 
@@ -37,7 +51,7 @@ static NSTextField *label(NSString *text, CGFloat size, NSColor *color) {
     config_t _config;
     tile_choice_t _row[M_COUNT];  // every metric this Mac has, the ones in the menu bar first; style 0: hidden
     int _rows;
-    NSTableView *_table;
+    OrderTable *_table;
     NSButton *_login;
     NSTextField *_loginNote, *_alertNote;
 }
@@ -87,9 +101,10 @@ static NSTextField *label(NSString *text, CGFloat size, NSColor *color) {
     return b;
 }
 
-- (NSSegmentedControl *)choice:(NSArray<NSString *> *)titles selected:(NSInteger)selected action:(SEL)action {
+- (NSSegmentedControl *)choice:(NSArray<NSString *> *)titles selected:(NSInteger)selected name:(NSString *)name action:(SEL)action {
     NSSegmentedControl *c = [NSSegmentedControl segmentedControlWithLabels:titles trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:action];
     c.selectedSegment = selected;
+    c.accessibilityLabel = name;
     return c;
 }
 
@@ -108,25 +123,24 @@ static void say(NSTextField *note, NSString *text) {
 }
 
 - (NSView *)table {
-    _table = [NSTableView new];
+    _table = [OrderTable new];
     _table.dataSource = self;
     _table.delegate = self;
     _table.rowHeight = ROW;
     _table.intercellSpacing = NSMakeSize(0, 0);
     _table.usesAlternatingRowBackgroundColors = YES;
-    _table.selectionHighlightStyle = NSTableViewSelectionHighlightStyleNone;
     _table.style = NSTableViewStyleFullWidth;
     _table.columnAutoresizingStyle = NSTableViewFirstColumnOnlyAutoresizingStyle;
-    _table.allowsColumnReordering = _table.allowsColumnResizing = NO;
+    _table.headerView = nil;
     _table.accessibilityLabel = @"Menu bar tiles";
-    const struct { NSString *id, *title; CGFloat width; } column[] = {{@"metric", @"In the menu bar", 180}, {@"number", @"Number", 76}, {@"graph", @"Graph", 76}};
-    for (int i = 0; i < 3; i++) {
+    const struct { NSString *id; CGFloat width; } column[] = {{@"metric", WIDTH - 2 * MARGIN - STYLES}, {@"style", STYLES}};
+    for (int i = 0; i < 2; i++) {
         NSTableColumn *c = [[NSTableColumn alloc] initWithIdentifier:column[i].id];
-        c.title = column[i].title;
         c.width = column[i].width;
-        if (i) c.headerCell.alignment = NSTextAlignmentCenter;
         [_table addTableColumn:c];
     }
+    __weak SettingsWindow *weak = self;
+    _table.moveSelected = ^(int step) { [weak moveSelected:step]; };
     [_table registerForDraggedTypes:@[kRow]];
     _table.menu = [NSMenu new];
     [_table.menu addItemWithTitle:@"Move Up" action:@selector(moveRow:) keyEquivalent:@""].tag = -1;
@@ -138,7 +152,7 @@ static void say(NSTextField *note, NSString *text) {
     scroll.borderType = NSBezelBorder;
     scroll.verticalScrollElasticity = NSScrollElasticityNone;
     [scroll.widthAnchor constraintEqualToConstant:WIDTH - 2 * MARGIN].active = YES;
-    [scroll.heightAnchor constraintEqualToConstant:_rows * ROW + NSHeight(_table.headerView.frame) + 2].active = YES;
+    [scroll.heightAnchor constraintEqualToConstant:_rows * ROW + 2].active = YES;
     return scroll;
 }
 
@@ -163,9 +177,9 @@ static void say(NSTextField *note, NSString *text) {
 
     NSGridView *form = [NSGridView gridViewWithViews:@[
         @[label(@"Update every:", 13, NSColor.labelColor),
-          [self choice:@[@"1 s", @"2 s", @"5 s"] selected:_config.refresh == 1 ? 0 : _config.refresh == 5 ? 2 : 1 action:@selector(refreshChanged:)]],
-        @[label(@"Graphs:", 13, NSColor.labelColor), [self choice:@[@"Color", @"Plain"] selected:_config.monochrome action:@selector(colorChanged:)]],
-        @[label(@"Temperature:", 13, NSColor.labelColor), [self choice:@[@"°C", @"°F"] selected:_config.fahrenheit action:@selector(unitChanged:)]],
+          [self choice:@[@"1 s", @"2 s", @"5 s"] selected:_config.refresh == 1 ? 0 : _config.refresh == 5 ? 2 : 1 name:@"Update every" action:@selector(refreshChanged:)]],
+        @[label(@"Graphs:", 13, NSColor.labelColor), [self choice:@[@"Color", @"Plain"] selected:_config.monochrome name:@"Graphs" action:@selector(colorChanged:)]],
+        @[label(@"Temperature:", 13, NSColor.labelColor), [self choice:@[@"°C", @"°F"] selected:_config.fahrenheit name:@"Temperature" action:@selector(unitChanged:)]],
         @[label(@"Notify when:", 13, NSColor.labelColor), alertList],
         @[NSGridCell.emptyContentView, login],
     ]];
@@ -183,7 +197,7 @@ static void say(NSTextField *note, NSString *text) {
     [footer.widthAnchor constraintEqualToConstant:WIDTH - 2 * MARGIN].active = YES;
 
     NSStackView *all = [NSStackView stackViewWithViews:@[
-        [self table], label(@"Drag to reorder. Clear both boxes to hide a tile.", NSFont.smallSystemFontSize, NSColor.secondaryLabelColor), form, footer]];
+        [self table], label(@"Tiles in the menu bar. Drag to reorder, or press Option with an arrow key.", NSFont.smallSystemFontSize, NSColor.secondaryLabelColor), form, footer]];
     all.orientation = NSUserInterfaceLayoutOrientationVertical;
     all.alignment = NSLayoutAttributeLeading;
     all.spacing = 18;
@@ -205,11 +219,14 @@ static void say(NSTextField *note, NSString *text) {
         dot.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:8 weight:NSFontWeightRegular];
         dot.contentTintColor = color_of(m);
         content = [NSStackView stackViewWithViews:@[dot, label(name, 13, NSColor.labelColor)]];
-    } else {
-        int bit = [c.identifier isEqualToString:@"number"] ? STYLE_NUMBER : STYLE_GRAPH;
-        NSButton *box = [self checkbox:@"" on:(_row[row].style & bit) != 0 tag:m * 4 + bit action:@selector(styleChanged:)];
-        box.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", name, c.title];
-        content = box;
+    } else {  // the segments are the values of style_t, after "Off"
+        NSSegmentedControl *style = [self choice:@[@"Off", @"Number", metric_has_graph(m) ? @"Graph" : @"Bar", @"Both"]
+                                        selected:_row[row].style name:name action:@selector(styleChanged:)];
+        style.controlSize = NSControlSizeSmall;
+        style.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+        for (int i = 0; i < 4; i++) [style setWidth:54 forSegment:i];
+        style.tag = m;
+        content = style;
     }
     content.translatesAutoresizingMaskIntoConstraints = NO;
     [cell addSubview:content];
@@ -229,6 +246,7 @@ static void say(NSTextField *note, NSString *text) {
     [self apply];
 }
 
+- (void)moveSelected:(int)step { [self move:_table.selectedRow to:_table.selectedRow + step]; }
 - (void)moveRow:(NSMenuItem *)item { [self move:_table.clickedRow to:_table.clickedRow + item.tag]; }
 
 - (id<NSPasteboardWriting>)tableView:(NSTableView *)t pasteboardWriterForRow:(NSInteger)row {
@@ -248,9 +266,9 @@ static void say(NSTextField *note, NSString *text) {
 }
 
 // ---- Changes -------------------------------------------------------------------------
-- (void)styleChanged:(NSButton *)b {
+- (void)styleChanged:(NSSegmentedControl *)c {
     for (int i = 0; i < _rows; i++)
-        if (_row[i].metric == b.tag / 4) _row[i].style ^= (uint8_t)(b.tag % 4);
+        if (_row[i].metric == c.tag) _row[i].style = (uint8_t)c.selectedSegment;
     [self apply];
 }
 
