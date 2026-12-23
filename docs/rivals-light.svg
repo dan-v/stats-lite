@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 292" width="760" height="292" role="img" aria-label="Stats Lite 0.57 million instructions per second, 14 MB; AirStats 9.08 million instructions per second, 15 MB; OS X Stats Nano 12.08 million instructions per second, 14 MB; Stats 18.29 million instructions per second, 36 MB; DodoPulse 33.22 million instructions per second, 13 MB; Pulse 44.58 million instructions per second, 23 MB; Peakmon 46.02 million instructions per second, 30 MB; Blip 77.67 million instructions per second, 27 MB" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif"><text x="116" y="58.5" fill="#1f2328" font-size="13" font-weight="600" text-anchor="end">Stats Lite</text>
+<text x="116" y="88.5" fill="#1f2328" font-size="13" font-weight="400" text-anchor="end">AirStats</text>
+<text x="116" y="118.5" fill="#1f2328" font-size="13" font-weight="400" text-anchor="end">OS X Stats Nano</text>
+<text x="116" y="148.5" fill="#1f2328" font-size="13" font-weight="400" text-anchor="end">Stats</text>
+<text x="116" y="178.5" fill="#1f2328" font-size="13" font-weight="400" text-anchor="end">DodoPulse</text>
+<text x="116" y="208.5" fill="#1f2328" font-size="13" font-weight="400" text-anchor="end">Pulse</text>
+<text x="116" y="238.5" fill="#1f2328" font-size="13" font-weight="400" text-anchor="end">Peakmon</text>
+<text x="116" y="268.5" fill="#1f2328" font-size="13" font-weight="400" text-anchor="end">Blip</text>
+<text x="128" y="20" fill="#1f2328" font-size="13" font-weight="600" text-anchor="start">Million instructions per second</text>
+<path d="M128 46h1.1a1.1 1.1 0 0 1 1.1 1.1v13.8a1.1 1.1 0 0 1 -1.1 1.1H128z" fill="#257de0"/>
+<text x="137.2" y="58.5" fill="#1f2328" font-size="13" font-weight="600" text-anchor="start">0.57</text>
+<path d="M128 76h31.1a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H128z" fill="#b4bbc4"/>
+<text x="170.1" y="88.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">9</text>
+<path d="M128 106h42.7a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H128z" fill="#b4bbc4"/>
+<text x="181.7" y="118.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">12</text>
+<path d="M128 136h66.6a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H128z" fill="#b4bbc4"/>
+<text x="205.6" y="148.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">18</text>
+<path d="M128 166h124.3a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H128z" fill="#b4bbc4"/>
+<text x="263.3" y="178.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">33</text>
+<path d="M128 196h168.2a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H128z" fill="#b4bbc4"/>
+<text x="307.2" y="208.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">45</text>
+<path d="M128 226h173.8a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H128z" fill="#b4bbc4"/>
+<text x="312.8" y="238.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">46</text>
+<path d="M128 256h296.0a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H128z" fill="#b4bbc4"/>
+<text x="435.0" y="268.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">78</text>
+<path d="M127.5 40V284" stroke="#d1d9e0"/>
+<text x="520" y="20" fill="#1f2328" font-size="13" font-weight="600" text-anchor="start">Memory, MB</text>
+<path d="M520 46h65.7a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#257de0"/>
+<text x="596.7" y="58.5" fill="#1f2328" font-size="13" font-weight="600" text-anchor="start">14</text>
+<path d="M520 76h70.7a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#b4bbc4"/>
+<text x="601.7" y="88.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">15</text>
+<path d="M520 106h64.7a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#b4bbc4"/>
+<text x="595.7" y="118.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">14</text>
+<path d="M520 136h176.0a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#b4bbc4"/>
+<text x="707.0" y="148.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">36</text>
+<path d="M520 166h60.8a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#b4bbc4"/>
+<text x="591.8" y="178.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">13</text>
+<path d="M520 196h110.2a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#b4bbc4"/>
+<text x="641.2" y="208.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">23</text>
+<path d="M520 226h141.9a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#b4bbc4"/>
+<text x="672.9" y="238.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">30</text>
+<path d="M520 256h131.7a4.0 4.0 0 0 1 4.0 4.0v8.0a4.0 4.0 0 0 1 -4.0 4.0H520z" fill="#b4bbc4"/>
+<text x="662.7" y="268.5" fill="#59636e" font-size="13" font-weight="400" text-anchor="start">27</text>
+<path d="M519.5 40V284" stroke="#d1d9e0"/></svg>

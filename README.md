@@ -55,14 +55,21 @@ On an M1 Pro, with CPU, GPU and memory as numbers with graphs, updated every 2 s
 | Panel open on the CPU page | 5.5 to 5.9 million/s | 1.6 to 1.8/s | 23 MB |
 | Hidden, locked or asleep (without the app around it) | 0.004 million/s | about one reading a minute | |
 
-One core of that machine retires billions of instructions a second. [BENCHMARKS.md](BENCHMARKS.md) has the measurements, how to repeat them, and what was tried and dropped.
+One core of that machine retires billions of instructions a second.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/rivals-dark.svg">
+  <img src="docs/rivals-light.svg" width="760" alt="Bars: instructions per second and memory of eight menu bar monitors, CPU and memory as numbers, every 2 seconds. Stats Lite needs 0.57 million instructions a second, the others 9 to 78 million.">
+</picture>
+
+<sub>Eight free monitors showing the same thing: CPU and memory as numbers, every 2 seconds. [BENCHMARKS.md](BENCHMARKS.md) has the versions, the limits of the comparison, and the one command that repeats it.</sub>
 
 ## How it works
 
 A C core without any UI, and a thin AppKit shell around it.
 
 - One engine thread reads what is due and sleeps until the next thing is. All periods hang on the same clock, so metrics share wake-ups.
-- What is not on screen is read once in 30 seconds for the history, and once a minute while the item is hidden. An idle GPU is read every other time.
+- What is not on screen is read once in 30 seconds for the history, and once a minute while the item is hidden. An idle GPU is read less and less often, down to every 8 seconds, but at once when the CPU gets busier.
 - Tiles are drawn into an IOSurface with several frames side by side. Showing the next frame only moves the layer's `contentsRect`, from the engine's thread, and only if a pixel would differ.
 - Apps are read only while the panel is open, idle ones less often. While the CPU is busy, or one program has kept a core busy for 5 minutes, they are also read every 1 to 5 minutes, less often the longer nothing changes, so that the graph can say who it was.
 - A week of minutes sits in a memory-mapped file in Application Support.
@@ -72,14 +79,15 @@ src/core/   reading (sampler, power, ioreg, processes, gpuclients, netclients), 
             culprit, history, alerts, drawing (gfx, theme, strip, panel)
 src/app/    status item, panel window, settings
 tests/      a program per module, run under the address and undefined behavior sanitizers
-bench/      the core without the app, and a comparison of two builds
+bench/      the core without the app, two builds against each other, and other apps
 tools/      the invented machine, and the pictures above
 ```
 
-`make test` runs the tests, `make bench` measures the core, `make pictures` draws the pictures, and `make dev` builds a copy with its own bundle ID that does not touch the settings of an installed one.
+`make test` runs the tests, `make threads` and `make leaks` look for races and lost memory, `make check` compares every reading with Apple's own tools, `make bench` measures the core, `make pictures` draws the pictures, and `make dev` builds a copy with its own bundle ID that does not touch the settings of an installed one.
 
 ## Limits
 
+- Tested on macOS 27, and by CI on 26 and 15. It is built for 13 and 14 too, but was never tried there.
 - Apple silicon only. GPU, sensor, power and per-app network figures come from interfaces Apple does not document, and may need work for a new chip or macOS.
 - Processes of other users, the system's included, can only be read as part of the launchd job they belong to.
 - Next to a notch macOS hides items that do not fit. Opening the app again shows its settings, where you can make it narrower.

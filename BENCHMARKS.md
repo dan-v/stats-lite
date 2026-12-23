@@ -1,71 +1,81 @@
 # Benchmarks
 
-Measured on a MacBook Pro with M1 Pro (10 cores, 16 GB), macOS 26.6, on 2026-12-23, while the machine was in normal use. Numbers for version 0.1 on another machine are in this file's history and cannot be compared with these.
+Measured on a MacBook Pro with M1 Pro (10 cores, 16 GB), macOS 27.3.1, on 2026-12-23, while the machine was in normal use.
 
-The measure is **retired instructions** (`ri_instructions` of `proc_pid_rusage`), user and kernel. Unlike time and CPU percent they hardly depend on what else is running. Every process is measured by its ID.
-
-## Repeat it
-
-```sh
-make bench                                  # the core without the app, about 90 s
-bench/compare.sh old.app new.app            # two builds of the app, in turns
-```
-
-`compare.sh` gives the copies bundle IDs of their own and ends only what it started. The item must be visible; next to a notch there is often room for one only, so the builds take turns. It prints the median of steps of two seconds, which is what an update costs, and the mean, which includes rare work. The first 20 seconds do not count: every digit is rasterized when first shown.
-
-## Version 0.1 against 0.2
-
-CPU, GPU and memory as numbers with graphs, every 2 seconds, two rounds of 40 seconds:
-
-| | Instructions/s, median | mean | Wake-ups/s | Memory |
-|---|---|---|---|---|
-| 0.1, round 1 | 256 k | 422 k | 0.52 | 11.8 MB |
-| 0.2, round 1 | 191 k | 292 k | 0.52 | 12.1 MB |
-| 0.1, round 2 | 255 k | 323 k | 0.52 | 12.0 MB |
-| 0.2, round 2 | **116 k** | 504 k | 0.32 | 12.1 MB |
-
-An update costs 25% less in the first round and 55% less in the second, most likely because the GPU was idle by then and was read every other time. The mean of the last row holds one look at every process, 5 to 11 million instructions, which 0.2 takes once a minute while more than 15% of the CPU is in use. Two rounds are few, so do not read much into the means or into the memory.
-
-With the panel open on the CPU page the app costs 5.5 to 5.9 M/s and 23 MB, two runs. Version 0.1 was not measured in that state here. Its own notes have 1.9 M/s on another, faster machine: the new panel redraws everything once a second instead of the parts that changed, and is likely the more expensive one. After closing it, instructions return to the menu bar's level, but memory stays near 23 MB because the libraries behind the glass background stay loaded.
+The measure is **retired instructions** (`ri_instructions` of `proc_pid_rusage`), user and kernel. Unlike time and CPU percent they hardly depend on what else is running. Only the app's own process counts, for every app: what macOS does on its behalf elsewhere, such as putting the menu bar on the screen, is not in these numbers.
 
 ## Other apps
 
-CPU, GPU and memory, every 2 seconds, in turns, two rounds of 40 seconds after 20 seconds of warm-up. Both rounds are shown:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/rivals-dark.svg">
+  <img src="docs/rivals-light.svg" width="760" alt="Bars: instructions per second and memory of eight menu bar monitors. The numbers are in the table below.">
+</picture>
 
-| | Instructions/s, median | mean | Wake-ups/s | Memory |
-|---|---|---|---|---|
-| Stats 2.11.1, numbers | 13.9, 13.9 M | 14.0, 13.9 M | 2.5, 2.4 | 69, 70 MB |
-| Stats Lite 0.2, numbers | 0.13, 0.18 M | 0.41, 0.16 M | 0.5, 0.5 | 12, 12 MB |
-| Stats 2.11.1, numbers and line charts | 15.9, 15.8 M | 15.9, 15.8 M | 3.0, 3.1 | 73, 72 MB |
-| Stats Lite 0.2, numbers with graphs | 0.19, 0.19 M | 0.44, 0.18 M | 0.5, 0.5 | 12, 12 MB |
+| | Instructions/s | CPU | Power | Wake-ups/s | Memory |
+|---|--:|--:|--:|--:|--:|
+| **Stats Lite** | 0.57 M | 0.02% | 0.26 mW | 0.6 | 14 MB |
+| [AirStats](https://github.com/byrencheema/airstats) 1.7.1 | 9.08 M | 0.22% | 4.07 mW | 3.6 | 15 MB |
+| [OS X Stats Nano](https://github.com/hefeicoder/osx_stats_nano) 1.0.15 | 12.08 M | 0.28% | 4.51 mW | 3.7 | 14 MB |
+| [Stats](https://github.com/exelban/stats) 3.1.5 | 18.29 M | 0.47% | 7.82 mW | 3.2 | 36 MB |
+| [DodoPulse](https://github.com/DodoApps/dodopulse) 1.1.1 (shows temperature too) | 33.22 M | 1.07% | 11.52 mW | 6.9 | 13 MB |
+| [Pulse](https://github.com/emgeorrk/pulse) 1.0.6 | 44.58 M | 1.01% | 14.47 mW | 91.4 | 23 MB |
+| [Peakmon](https://github.com/crafcat7/peakmon) 1.7.1 | 46.02 M | 1.02% | 20.57 mW | 15.1 | 30 MB |
+| [Blip](https://github.com/blaineam/blip) 2.1.1 | 77.67 M | 1.37% | 29.95 mW | 3.0 | 27 MB |
 
-By the means that is 34 to 90 times fewer instructions, and a sixth of the memory. Stats 2.11.1 is an old version, the one that was at hand; current ones may differ. It ran as a re-signed copy with its own home folder, its other modules off, and its Bluetooth access stubbed out. Whether macOS had room for all of its items next to the notch was not checked. Only the app's own process is counted, for both.
+Each app shows CPU and memory as numbers, updated every 2 seconds, and nothing else unless noted. All are free, and these were their latest versions. They ran in turns, three rounds of 30 seconds each after 17 seconds of warm-up; the table has the median of the rounds. Power is what macOS attributes to the process.
+
+- More metrics do not fit next to a notch with every app, and an item that macOS hides may do less work. Runs in which the item was not visible do not count: that was one of three for Blip and for DodoPulse.
+- The instructions are the mean over time, so they include rare work. For Stats Lite that is most of it: a typical update costs 0.12 to 0.24 million a second, and the rest is a look at who keeps the CPU busy, because other programs were running.
+- The apps do different things with their panel open. That was not compared.
+
+To repeat it, with the screen on and unlocked, in about 20 minutes:
+
+```sh
+make && python3 bench/rivals.py --chart
+```
+
+It downloads the apps from their releases, checks them against the checksums in the script, and runs each as a re-signed copy with a bundle ID and a home folder of its own, so installed apps and their settings are not touched. Windows the copies open are closed again. It ends only what it started. `--only lite,stats` picks apps, `--rounds` and `--seconds` change the length.
 
 ## The core
 
 One reading or drawing, median of 21 (`bench ops`), in thousands of instructions:
 
 | Reading | | Drawing | |
-|---|---|---|---|
-| CPU | 18 | menu bar, 3 tiles | 56 |
-| all cores | 56 | panel, by page | 1,440 to 1,860 |
-| GPU | 188 | | |
-| memory | 27 | | |
-| network | 17 | | |
-| disk activity | 56 | | |
-| disk space | 18 | | |
-| power | 42 | | |
-| CPU temperature | 144 | | |
-| battery | 146 | | |
+|---|--:|---|--:|
+| CPU | 8 | menu bar, 3 tiles | 40 |
+| all cores | 41 | panel, by page | 1,120 to 1,280 |
+| GPU | 181 | | |
+| memory | 16 | | |
+| network | 7 | | |
+| disk activity | 53 | | |
+| disk space | 10 | | |
+| power | 34 | | |
+| CPU temperature | 135 | | |
+| battery | 111 | | |
 
-The engine on the real clock (`bench engine`), without Core Animation:
+The panel is drawn in parts, and only the parts that changed are drawn again. The table has the whole of it.
+
+The engine on the real clock (`bench engine`), without AppKit and Core Animation, in two runs on a busy machine:
 
 | State | Instructions/s | Wake-ups/s |
-|---|---|---|
-| menu bar | 219 k (on a busy machine) | 0.75 |
-| panel, GPU page | 0.6 M | 1.5 |
-| panel, other pages | 2.1 M (memory) to 4.9 M (network) | 1.3 to 1.5 |
-| hidden | 4 k | 0.25 |
+|---|--:|--:|
+| menu bar | 0.5 and 1.2 M | 0.7 |
+| panel, GPU page | 0.5 M | 1.1 |
+| panel, Memory, Disk and Power pages | 1.0 to 1.9 M | 1.1 to 1.3 |
+| panel, CPU page | 2.0 and 2.3 M | 1.1 |
+| panel, Network page | 4.2 and 7.8 M | 1.1 |
+| hidden | 0.002 M | 0.1 |
+
+A minute like this holds one look at every process while the CPU is busy, which is most of the first row. The Network page depends on how many connections are open: asking the kernel about 65 of them costs 4.7 million.
+
+## Compare two builds
+
+```sh
+make bench                                  # the core without the app, about 90 s
+bench/compare.sh old.app new.app            # two builds of the app, in turns
+```
+
+`compare.sh` gives the copies bundle IDs of their own and ends only what it started. It prints the median of steps of four seconds, which is what updates cost, and the mean, which includes rare work. The first 20 seconds do not count: every digit is rasterized when first shown.
 
 ## Tried
 
@@ -76,3 +86,4 @@ The engine on the real clock (`bench engine`), without Core Animation:
 | Read an idle GPU every other time | about 50 k/s less | yes |
 | Load UserNotifications and ServiceManagement when needed | AppKit has all but one of their libraries loaded already; no gain | no |
 | Release the panel's window after closing | 22.8 MB instead of 22.7 | no |
+| Ask only connections with recent traffic on the Network page | 8 single questions cost 0.7 M instead of 4.7 M for all 65, but a connection that wakes up would show up to 14 s late | no |
