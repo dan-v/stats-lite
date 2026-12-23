@@ -78,7 +78,10 @@ static char g_chart[MAX_SPOKEN];  // the number, its note and the sentence
 // ---- Parts ---------------------------------------------------------------------------
 // The panel consists of parts that do not touch each other. Each is drawn blind first, which
 // only takes its fingerprint; where the frame already shows the same, that is all.
-enum { PART_TILE, PART_HEAD = PAGE_COUNT, PART_GRAPH = 2 * PAGE_COUNT, PART_HERO = 3 * PAGE_COUNT, PART_CHART, PART_FACTS, PART_EXTRA, PART_APPS, PART_ROW, PART_FOOTER = PART_ROW + APP_ROWS };
+enum {
+    PART_TILE, PART_HEAD = PAGE_COUNT, PART_GRAPH = 2 * PAGE_COUNT,  // of every tile
+    PART_HERO = 3 * PAGE_COUNT, PART_CHART, PART_FACTS, PART_EXTRA, PART_APPS, PART_ROW, PART_FOOTER = PART_ROW + APP_ROWS
+};
 _Static_assert(PART_FOOTER < PANEL_PARTS, "more parts than fingerprints");
 
 static int part(draw_t *d, int id, int i, void (*draw)(draw_t *, int), float x, float y, float w, float h, color_t ground) {  // 1: drawn
@@ -131,14 +134,13 @@ static void say(draw_t *d, float x, float y, float w, float h, const char *label
     region(d, R_TEXT, g_texts++, x, y, w, h);
 }
 
-// Words, any language, and numbers: ASCII that changes all the time. Both return their width.
+// Words, in any language. Returns their width.
 static float text(draw_t *d, font_t f, float x, float y, align_t a, float max, const char *s, color_t color) {
     return gfx_text(d->c, f, x, y, a, max, s, color);
 }
 
-static float number(draw_t *d, font_t f, float x, float y, align_t a, const char *s, color_t color) {
+static void number(draw_t *d, font_t f, float x, float y, align_t a, const char *s, color_t color) {  // ASCII that changes all the time
     gfx_number(d->c, f, x, y, a, s, color);
-    return gfx_number_width(f, d->c->scale, s);
 }
 
 static int is_ascii(const char *s) {
@@ -808,22 +810,25 @@ static void draw_footer(draw_t *d, int unused) {
     }
 }
 
+static void lay_out(draw_t *d) {
+    float height = (float)d->c->h / d->c->scale, missing = PANEL_HEIGHT - height, extra = extra_height(d->v, &d->s->snapshot);
+    d->rows = MAX(1, APP_ROWS - MAX(0, (int)ceilf((missing - CHART_SPARE) / ROW_H)));
+    d->apps = d->s->page == d->v->page ? MIN(d->s->apps, d->rows) : 0;  // the engine may still be at the previous page
+    d->footer_top = height - 28;
+    d->apps_top = d->footer_top - 8 - (float)d->rows * ROW_H - APPS_HEAD;
+    d->extra_top = d->apps_top - SECTION_GAP - extra;
+    d->facts_top = d->extra_top - (extra > 0 ? SECTION_GAP : 0) - FACT_H * (float)((d->facts + 1) / 2);
+    d->chart_h = d->facts_top - 22 - PLOT_TOP;
+}
+
 int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t out[MAX_REGIONS], panel_held_t *held,
                const canvas_t *shown, const panel_held_t *shown_held) {
     static chart_t chart;
     draw_t d = {.c = c, .v = v, .s = s, .t = theme(v->look), .region = out, .chart = &chart, .held = held, .shown = shown, .shown_held = shown_held};
-    float height = (float)c->h / c->scale, missing = PANEL_HEIGHT - height;
     g_texts = 0;
-    d.rows = MAX(1, APP_ROWS - MAX(0, (int)ceilf((missing - CHART_SPARE) / ROW_H)));
-    d.apps = s->page == v->page ? MIN(s->apps, d.rows) : 0;  // the engine may still be at the previous page
-    d.footer_top = height - 28;
-    d.apps_top = d.footer_top - 8 - (float)d.rows * ROW_H - 16;
     load_chart(&d, &chart);
     d.facts = collect_facts(&d, &chart, d.fact);
-    float extra = extra_height(v, &s->snapshot), apps_end = row_y(&d, d.rows);
-    d.extra_top = d.apps_top - SECTION_GAP - extra;
-    d.facts_top = d.extra_top - (extra > 0 ? SECTION_GAP : 0) - FACT_H * (float)((d.facts + 1) / 2);
-    d.chart_h = d.facts_top - 22 - PLOT_TOP;
+    lay_out(&d);
 
     for (int i = 0; i < PAGE_COUNT; i++) {
         float x = tile_x(i), y = tile_y(i);
@@ -834,18 +839,18 @@ int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t ou
         part(&d, PART_GRAPH + i, i, draw_tile_graph, x + 8, y + 22, TILE_W - 16, 20, tile_ground(&d, i));
     }
     // From the tiles to the footer every part takes the full width and begins where the one above ends.
-    const float tiles_end = PAD + 2 * TILE_H + TILE_GAP;
+    const float tiles_end = PAD + 2 * TILE_H + TILE_GAP, apps_end = row_y(&d, d.rows);
     part(&d, PART_HERO, 0, draw_hero, 0, tiles_end, PANEL_WIDTH, CHART_AT - tiles_end, 0);
     part(&d, PART_CHART, 0, draw_chart, 0, CHART_AT, PANEL_WIDTH, d.facts_top - CHART_AT, 0);
     part(&d, PART_FACTS, 0, draw_facts, 0, d.facts_top, PANEL_WIDTH, d.extra_top - d.facts_top, 0);
     part(&d, PART_EXTRA, 0, draw_extra, 0, d.extra_top, PANEL_WIDTH, d.apps_top - d.extra_top, 0);
     // Without rows there is a word in their place.
-    int whole = part(&d, PART_APPS, 0, draw_apps, 0, d.apps_top, PANEL_WIDTH, d.apps ? 16 : apps_end - d.apps_top, 0);
+    int whole = part(&d, PART_APPS, 0, draw_apps, 0, d.apps_top, PANEL_WIDTH, d.apps ? APPS_HEAD : apps_end - d.apps_top, 0);
     for (int i = 0; i < APP_ROWS; i++) {
         if (whole && held) held->print[PART_ROW + i] = 0;
         if (d.apps && i < d.rows) part(&d, PART_ROW + i, i, draw_row, 0, row_y(&d, i), PANEL_WIDTH, ROW_H, 0);
     }
-    part(&d, PART_FOOTER, 0, draw_footer, 0, apps_end, PANEL_WIDTH, height - apps_end, 0);
+    part(&d, PART_FOOTER, 0, draw_footer, 0, apps_end, PANEL_WIDTH, (float)c->h / c->scale - apps_end, 0);
     return d.regions;
 }
 
