@@ -1,0 +1,246 @@
+#include "power.h"
+
+#include "ioreg.h"
+
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <IOKit/ps/IOPSKeys.h>
+#include <IOKit/ps/IOPowerSources.h>
+#include <math.h>
+#include <string.h>
+#include <sys/sysctl.h>
+
+// ---- System controller ---------------------------------------------------------------
+typedef struct { uint32_t size, type; uint8_t attributes; } smc_info_t;
+typedef struct {
+    uint32_t key;
+    uint8_t version[6], limits[16];
+    smc_info_t info;
+    uint8_t result, status, command;
+    uint32_t data;
+    uint8_t bytes[32];
+} smc_t;
+_Static_assert(sizeof(smc_t) == 80, "the layout AppleSMC expects");
+enum { SMC_READ = 5, SMC_INFO = 9, SMC_SELECTOR = 2 };
+#define SMC_FLOAT 0x666c7420u  // "flt ", what every key we read holds on Apple silicon
+
+typedef struct { uint32_t key; } sensor_t;  // 0: none
+
+static io_connect_t g_smc;
+
+static int smc_call(uint8_t command, uint32_t key, smc_t *out) {
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        io_service_t s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
+        if (s) {
+            IOServiceOpen(s, mach_task_self(), 0, &g_smc);
+            IOObjectRelease(s);
+        }
+    }
+    if (!g_smc) return 0;
+    smc_t in = {.key = key, .command = command, .info.size = sizeof(float)};
+    size_t size = sizeof *out;
+    return IOConnectCallStructMethod(g_smc, SMC_SELECTOR, &in, sizeof in, out, &size) == KERN_SUCCESS && !out->result;
+}
+
+static float smc_read(sensor_t s) {  // 0 when there is no value
+    smc_t out = {0};
+    float v = 0;
+    if (s.key && smc_call(SMC_READ, s.key, &out)) memcpy(&v, out.bytes, sizeof v);
+    return v;
+}
+
+static sensor_t smc_find(const char *name) {
+    uint32_t key = (uint32_t)name[0] << 24 | (uint32_t)name[1] << 16 | (uint32_t)name[2] << 8 | (uint32_t)name[3];
+    smc_t out = {0};
+    return (sensor_t){smc_call(SMC_INFO, key, &out) && out.info.type == SMC_FLOAT ? key : 0};
+}
+
+// Temperature sensors by chip generation, M1 to M6, as collected by the Stats project.
+static const char *const kCpuKeys[] = {
+    "Tp01Tp05Tp09Tp0DTp0HTp0LTp0PTp0XTp0TTp0b",
+    "Tp1hTp1tTp1pTp1lTp01Tp05Tp09Tp0DTp0XTp0bTp0fTp0j",
+    "Te05Te0LTe0PTe0STf04Tf09Tf0ATf0BTf0DTf0ETf44Tf49Tf4ATf4BTf4DTf4E",
+    "Te05Te0STe09Te0HTp01Tp05Tp09Tp0DTp0VTp0YTp0bTp0e",
+    "Tp00Tp04Tp08Tp0aTp0CTp0dTp0gTp0GTp0jTp0KTp0mTp0OTp0pTp0RTp0uTp0UTp0XTp0y",
+    "Te07Te08Te09Te0cTe0hTe0iTp05Tp07Tp09Tp0bTp0dTp0ETp0gTp0GTp0ITp0jTp0LTp0m",
+};
+static const char *const kGpuKeys[] = {
+    "Tg05Tg0DTg0LTg0T",
+    "Tg0fTg0j",
+    "Tf14Tf18Tf19Tf1ATf24Tf28Tf29Tf2A",
+    "Tg0dTg0eTg0jTg0kTg0KTg0L",
+    "Tg0dTg0gTg0jTg0UTg0XTg1cTg1gTg1Y",
+    "Tg07Tg09Tg0aTg0bTg0cTg0dTg1cTg1dTg1eTg1fTg1gTg1h",
+};
+#define GENERATIONS 6
+
+typedef struct { sensor_t s[4]; int n, tried; } probe_t;
+
+static int plausible(float celsius) { return celsius > 5 && celsius < 125; }
+
+// Up to `want` sensors that work, spread evenly over the list. A handful is within a
+// degree of the average of all of them, for a fraction of the round trips.
+static int pick(probe_t *p, const char *keys, int want) {
+    int total = (int)strlen(keys) / 4;
+    p->n = 0;
+    for (int k = 0; k < want; k++)
+        for (int i = k * total / want; i < (k + 1) * total / want; i++) {
+            sensor_t s = smc_find(keys + i * 4);
+            if (!s.key || !plausible(smc_read(s))) continue;
+            p->s[p->n++] = s;
+            break;
+        }
+    return p->n;
+}
+
+static float temperature(probe_t *p, const char *const keys[], int want) {
+    if (!p->tried) {
+        p->tried = 1;
+        char brand[64] = "";
+        size_t size = sizeof brand;
+        sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0);
+        const char *m = strstr(brand, "Apple M");
+        int generation = m ? m[7] - '1' : -1;  // an unknown chip: whatever list fits
+        if (generation >= 0 && generation < GENERATIONS) pick(p, keys[generation], want);
+        else for (int g = GENERATIONS - 1; g >= 0 && p->n < 2; g--) pick(p, keys[g], want);
+    }
+    float sum = 0;
+    int n = 0;
+    for (int i = 0; i < p->n; i++) {
+        float v = smc_read(p->s[i]);
+        if (plausible(v)) sum += v, n++;
+    }
+    return n ? sum / (float)n : 0;
+}
+
+int power_cpu_temp(snapshot_t *s) {
+    static probe_t p;
+    return (s->cpu_temp = temperature(&p, kCpuKeys, 4)) > 0;
+}
+
+int power_gpu_temp(snapshot_t *s) {
+    static probe_t p;
+    return (s->gpu_temp = temperature(&p, kGpuKeys, 2)) > 0;
+}
+
+int power_watts(snapshot_t *s) {
+    static sensor_t total;
+    static int tried;
+    if (!tried) tried = 1, total = smc_find("PSTR");
+    return (s->watts = smc_read(total)) > 0;
+}
+
+int power_fans(snapshot_t *s) {
+    static sensor_t fan[MAX_FANS];
+    static int n = -1;
+    if (n < 0) {
+        for (n = 0; n < MAX_FANS; n++) {
+            fan[n] = smc_find((char[]){'F', (char)('0' + n), 'A', 'c', 0});
+            if (!fan[n].key) break;
+        }
+    }
+    s->fans = n;
+    for (int i = 0; i < n; i++) s->fan_rpm[i] = smc_read(fan[i]);
+    return n > 0;
+}
+
+// ---- Batteries -----------------------------------------------------------------------
+static int number(CFDictionaryRef d, CFStringRef key, int fallback) {
+    CFTypeRef v = CFDictionaryGetValue(d, key);
+    int n = fallback;
+    if (v && CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue(v, kCFNumberIntType, &n);
+    return n;
+}
+
+static int is(CFDictionaryRef d, const char *key, const char *value) {
+    CFStringRef k = CFStringCreateWithCString(NULL, key, kCFStringEncodingUTF8), want = CFStringCreateWithCString(NULL, value, kCFStringEncodingUTF8);
+    CFTypeRef v = CFDictionaryGetValue(d, k);
+    int same = v && CFEqual(v, want);
+    CFRelease(k);
+    CFRelease(want);
+    return same;
+}
+
+static void each_source(snapshot_t *s, void (*visit)(snapshot_t *, CFDictionaryRef)) {
+    CFTypeRef info = IOPSCopyPowerSourcesInfo();
+    CFArrayRef list = info ? IOPSCopyPowerSourcesList(info) : NULL;
+    for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++) {
+        CFDictionaryRef d = IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));
+        if (d) visit(s, d);
+    }
+    if (list) CFRelease(list);
+    if (info) CFRelease(info);
+}
+
+static float level(CFDictionaryRef d) {
+    int now = number(d, CFSTR(kIOPSCurrentCapacityKey), -1), full = number(d, CFSTR(kIOPSMaxCapacityKey), 100);
+    return now >= 0 && full > 0 && now <= full ? (float)now / (float)full : -1;
+}
+
+static void visit_internal(snapshot_t *s, CFDictionaryRef d) {
+    if (!is(d, kIOPSTypeKey, kIOPSInternalBatteryType) || level(d) < 0) return;
+    CFTypeRef charging = CFDictionaryGetValue(d, CFSTR(kIOPSIsChargingKey));
+    s->has_battery = 1;
+    s->battery = level(d);
+    s->charging = charging == kCFBooleanTrue;
+    s->plugged_in = is(d, kIOPSPowerSourceStateKey, kIOPSACPowerValue);
+    s->battery_minutes = s->charging ? number(d, CFSTR(kIOPSTimeToFullChargeKey), -1) : s->plugged_in ? -1 : number(d, CFSTR(kIOPSTimeToEmptyKey), -1);
+}
+
+int power_battery(snapshot_t *s) {
+    s->has_battery = 0;
+    each_source(s, visit_internal);
+    return s->has_battery;
+}
+
+static void add_accessory(snapshot_t *s, CFTypeRef name, float charge) {
+    char text[sizeof s->accessory[0].name] = "";
+    if (name && CFGetTypeID(name) == CFStringGetTypeID()) CFStringGetCString(name, text, sizeof text, kCFStringEncodingUTF8);
+    if (!text[0] || charge < 0 || charge > 1 || s->accessories == MAX_ACCESSORIES) return;
+    for (int i = 0; i < s->accessories; i++)
+        if (!strcmp(s->accessory[i].name, text)) return;  // some devices are listed in both places
+    strlcpy(s->accessory[s->accessories].name, text, sizeof s->accessory[0].name);
+    s->accessory[s->accessories++].level = charge;
+}
+
+static void visit_accessory(snapshot_t *s, CFDictionaryRef d) {
+    if (is(d, kIOPSTypeKey, kIOPSInternalBatteryType) || is(d, kIOPSTypeKey, kIOPSUPSType)) return;
+    add_accessory(s, CFDictionaryGetValue(d, CFSTR(kIOPSNameKey)), level(d));
+}
+
+int power_detail(snapshot_t *s) {
+    s->accessories = 0;
+    each_source(s, visit_accessory);
+    io_iterator_t it;  // Apple's own mice, keyboards and trackpads
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleDeviceManagementHIDEventService"), &it) == KERN_SUCCESS) {
+        for (io_object_t o; (o = IOIteratorNext(it)); IOObjectRelease(o)) {
+            CFTypeRef percent = IORegistryEntryCreateCFProperty(o, CFSTR("BatteryPercent"), NULL, 0);
+            if (!percent) continue;
+            CFTypeRef name = IORegistryEntryCreateCFProperty(o, CFSTR("Product"), NULL, 0);
+            int v = -1;
+            if (CFGetTypeID(percent) == CFNumberGetTypeID()) CFNumberGetValue(percent, kCFNumberIntType, &v);
+            add_accessory(s, name, (float)v / 100);
+            CFRelease(percent);
+            if (name) CFRelease(name);
+        }
+        IOObjectRelease(it);
+    }
+
+    io_service_t battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"));
+    if (battery) {
+        static const ioreg_key_t keys[] = {IOREG_KEY("DesignCapacity"), IOREG_KEY("NominalChargeCapacity")};
+        int64_t capacity[2] = {0};
+        ioreg_numbers(battery, "BatteryData", keys, 2, capacity);
+        s->battery_health = capacity[0] > 0 ? fminf((float)capacity[1] / (float)capacity[0], 1) : 0;
+        CFTypeRef cycles = IORegistryEntryCreateCFProperty(battery, CFSTR("CycleCount"), NULL, 0);
+        if (cycles && CFGetTypeID(cycles) == CFNumberGetTypeID()) CFNumberGetValue(cycles, kCFNumberIntType, &s->battery_cycles);
+        if (cycles) CFRelease(cycles);
+        IOObjectRelease(battery);
+    }
+    CFDictionaryRef adapter = IOPSCopyExternalPowerAdapterDetails();
+    s->adapter_watts = adapter ? number(adapter, CFSTR(kIOPSPowerAdapterWattsKey), 0) : 0;
+    if (adapter) CFRelease(adapter);
+    return 1;
+}

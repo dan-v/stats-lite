@@ -1,79 +1,39 @@
-// sampler: allocation-free metric collection. Every function here is called from
-// the main thread once per tick, only for metrics something on screen needs.
+// sampler: reads the machine's counters into a snapshot. Every source is read separately,
+// so only what somebody looks at costs anything.
 #pragma once
-#include <stdint.h>
+#include "stats.h"
 
-enum {
-    NEED_CPU = 1 << 0,         // total / user / system
-    NEED_CPU_CORES = 1 << 1,   // per-core + cluster averages (panel)
-    NEED_LOAD = 1 << 2,        // load averages (panel)
-    NEED_MEM = 1 << 3,         // used / pressure
-    NEED_MEM_DETAIL = 1 << 4,  // swap (panel)
-    NEED_GPU = 1 << 5,         // device utilization
-    NEED_DISK_SPACE = 1 << 6,  // free / total of the root volume
-    NEED_DISK_IO = 1 << 7,     // read / write rates (panel)
-    NEED_NET = 1 << 8,         // primary interface throughput
-    NEED_SENSORS = 1 << 9,     // SMC temperatures / fans / power
-    NEED_BATTERY = 1 << 10,    // battery level / state
-};
+typedef enum {
+    SRC_CPU,         // total, user, system
+    SRC_CORES,       // every core, load average
+    SRC_GPU,         // use, memory
+    SRC_MEMORY,      // use by kind, pressure
+    SRC_SWAP,
+    SRC_NETWORK,     // rates of the interface that carries the default route
+    SRC_DISK,        // rates of the startup disk
+    SRC_DISK_SPACE,
+    SRC_PURGEABLE,   // asks for an estimate that arrives with a later SRC_DISK_SPACE. 90 M instructions!
+    SRC_WATTS,
+    SRC_CPU_TEMP,
+    SRC_GPU_TEMP,
+    SRC_FANS,
+    SRC_BATTERY,     // level, state, time left
+    SRC_POWER_DETAIL,  // battery health, adapter, batteries of accessories
+    SRC_COUNT
+} source_t;
 
-#define MAX_CORES 64
+#define SOURCE(s) (1u << (s))
 
-typedef struct {
-    // CPU (fractions 0..1)
-    float cpu_total, cpu_user, cpu_system;
-    int ncores, nclusters;
-    float core[MAX_CORES];
-    uint8_t core_cluster[MAX_CORES];  // index into cluster_*
-    char cluster_name[3][16];
-    float cluster_avg[3];
-    double load[3];
+void sampler_init(snapshot_t *s);  // fills in what never changes
 
-    // Memory (bytes)
-    uint64_t mem_total, mem_used, mem_app, mem_wired, mem_compressed, mem_cache, mem_free;
-    int mem_pressure;  // 1 normal, 2 warning, 4 critical
-    uint64_t swap_total, swap_used;
+// Reads the given sources. `now` is in seconds, on a clock that keeps running during sleep.
+// Returns the sources that have a value: those that count need two reads, not too far apart.
+unsigned sampler_collect(unsigned sources, double now, snapshot_t *s);
 
-    // GPU (fractions 0..1)
-    int gpu_ok;
-    float gpu_util, gpu_render, gpu_tiler;
+// What macOS has announced since the last call: returns the sources to read again now. Asking
+// costs next to nothing, unlike being called back.
+unsigned sampler_news(void);
 
-    // Disk (bytes, bytes/s)
-    uint64_t disk_total, disk_free, disk_purgeable;
-    double disk_read_bps, disk_write_bps;
-
-    // Network
-    int net_ok;
-    char net_if[16];
-    double net_in_bps, net_out_bps;
-    uint64_t net_in_total, net_out_total;
-
-    // Sensors
-    float temp_cpu, temp_gpu, power_system;
-    int nfans;
-    float fan_rpm[4], fan_max[4];
-
-    // Battery
-    int batt_present, batt_charging, batt_ac, batt_minutes;  // minutes: -1 unknown
-    float batt_level;
-
-    // Bluetooth / accessory batteries
-    int nbt;
-    struct { char name[40]; float level; int charging; } bt[8];
-} snapshot_t;
-
-void sampler_init(void);
-// Collects the metrics in `need` into *s. `dt` is seconds since the previous call
-// for rate metrics (network, disk I/O).
-void sampler_collect(unsigned need, double dt, snapshot_t *s);
-// Starts an async purgeable-space refresh if the cached value is older than max_age.
-void sampler_refresh_purgeable(double max_age_s);
-// Called when the primary interface may have changed.
-void sampler_net_invalidate(void);
-// After a gap in sampling (sleep, lock, occlusion): rate metrics re-baseline.
-void sampler_reprime_rates(void);
-// Battery is event driven: the app calls this from the IOPS notification.
-void sampler_battery(snapshot_t *s);
-// Accessory batteries: IOPS accessory power sources plus BatteryPercent of Apple HID
-// devices. Avoids CoreBluetooth, which needs a permission prompt.
-void sampler_bluetooth(snapshot_t *s);
+// The memory arithmetic, for tests. In pages.
+typedef struct { uint64_t active, inactive, speculative, wired, compressed, purgeable, file_backed; } pages_t;
+void sampler_memory(const pages_t *p, uint64_t page_size, snapshot_t *s);

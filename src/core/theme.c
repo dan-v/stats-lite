@@ -1,0 +1,35 @@
+#include "theme.h"
+
+// The hues keep their distance for color-blind eyes and have at least 3:1 contrast against
+// both backgrounds; dark and light have their own steps of the same hue.
+static const theme_t kDark = {
+    .ink = 0xf2ffffff, .ink2 = 0xa6ffffff, .ink3 = 0x66ffffff,
+    .line = 0x1fffffff, .card = 0x12ffffff, .hover = 0x1affffff, .active = 0x26ffffff, .track = 0x2effffff,
+    .metric = {[M_CPU] = 0xff338ced, [M_GPU] = 0xffe76624, [M_MEMORY] = 0xff00a888, [M_NETWORK] = 0xffd28e05, [M_DISK] = 0xffe24d8b,
+               [M_POWER] = 0xff0aac23, [M_TEMPERATURE] = 0xff9887ef, [M_BATTERY] = 0xff0aac23},
+    .attention = {0, 0xfffbb315, 0xffdc3c3d},
+    .area = 0x66,
+};
+static const theme_t kLight = {
+    .ink = 0xe0000000, .ink2 = 0x99000000, .ink3 = 0x66000000,
+    .line = 0x1a000000, .card = 0x0a000000, .hover = 0x12000000, .active = 0x1c000000, .track = 0x24000000,
+    .metric = {[M_CPU] = 0xff257de0, [M_GPU] = 0xfff47230, [M_MEMORY] = 0xff00b894, [M_NETWORK] = 0xfff2a600, [M_DISK] = 0xffee7fac,
+               [M_POWER] = 0xff008a17, [M_TEMPERATURE] = 0xff6a4ce2, [M_BATTERY] = 0xff008a17},
+    .attention = {0, 0xfffbb315, 0xffdc3c3d},
+    .area = 0x73,
+};
+
+color_t with_alpha(color_t c, float alpha) { return (c & 0xffffff) | (color_t)((float)(c >> 24) * alpha + 0.5f) << 24; }
+
+const theme_t *theme(int look) {
+    static theme_t strong[2];
+    const theme_t *t = look & LOOK_DARK ? &kDark : &kLight;
+    if (!(look & LOOK_CONTRAST)) return t;
+    theme_t *s = &strong[look & LOOK_DARK];
+    *s = *t;
+    s->ink |= 0xff000000;
+    s->ink2 = with_alpha(s->ink, 0.85f);
+    s->ink3 = with_alpha(s->ink, 0.7f);
+    s->line = s->track = with_alpha(s->ink, 0.4f);
+    return s;
+}

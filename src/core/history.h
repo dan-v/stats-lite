@@ -1,29 +1,36 @@
-// history: 24 hours of per-minute averages and maxima, persisted in an mmap'd file.
-// Ticks add to in-RAM accumulators; each finished minute is one plain store into
-// the mapping, and the kernel writes the dirty page back on its own.
+// history: what the graphs show. Every series is kept twice:
+//   live     one value per second for the last few minutes, in memory
+//   minutes  average and peak of every minute for a week, in a memory-mapped file
+// Finishing a minute is one small store into the mapping; the kernel writes the page to
+// disk when it suits it, and pages nobody looks at take no memory.
 #pragma once
-#include <stdint.h>
+#include <stddef.h>
 
-enum { HS_CPU, HS_GPU, HS_MEM, HS_DISK, HS_NET_IN, HS_NET_OUT, HS_TEMP, HS_COUNT };
-#define HISTORY_MINUTES 1440
+typedef enum {
+    H_CPU, H_CPU_SYSTEM, H_GPU, H_MEMORY, H_NET_IN, H_NET_OUT, H_DISK_READ, H_DISK_WRITE, H_POWER, H_TEMPERATURE,
+    H_COUNT
+} series_t;
 
-int history_open(const char *path);  // 0 on success; history stays in RAM on failure
-void history_add(double now_unix, const float *values, unsigned mask);  // mask: bit per series present
-// Copies the last `HISTORY_MINUTES` minutes for one series, oldest first.
-// Missing minutes are NaN. Returns the number of minutes with data.
-int history_series(int series, double now_unix, float *avg, float *max);
+#define LIVE_SECONDS 512
+#define HISTORY_MINUTES (7 * 24 * 60)
+
+// NULL, or a file that cannot be used or belongs to another running copy: memory only.
+void history_open(const char *path);
 void history_close(void);
 
-// Spike attribution: name of the process that used the most CPU in `minute_unix`
-// (a unix time inside that minute) and its share of one core.
-void history_set_top(double minute_unix, const char *name, float share);
+// The clocks every call shares: `now` never jumps and keeps running during sleep, `unix_now`
+// is the time of day.
+//
+// v: the average of a series over the last `span` seconds.
+void history_add(series_t s, double now, double unix_now, double span, float v);
 
-typedef struct {
-    double when;      // unix time of the minute
-    float cpu_avg;    // HS_CPU average (0..100)
-    float cpu_max;
-    float top_share;  // fraction of one core
-    char top[24];
-} spike_t;
-// The n busiest attributed minutes of the last `window_min` minutes, newest first.
-int history_spikes(double now_unix, int window_min, float min_avg, spike_t *out, int n);
+// Fills n columns, oldest first, the last one being the newest. NaN: no data.
+void history_live(series_t s, double now, double seconds_per_column, float *out, int n);
+void history_minutes(series_t s, double unix_now, int minutes, float *avg, float *peak, int n);
+
+// Average times duration over whole minutes, e.g. bytes from bytes per second.
+double history_total(series_t s, double from_unix, double to_unix);
+
+// The app that used the most CPU in a minute, and how many cores it kept busy.
+void history_set_top(double unix_time, const char *name, float cores);
+int history_top(double from_unix, double to_unix, char *name, size_t cap, float *cores);  // 0: none known

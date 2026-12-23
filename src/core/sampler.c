@@ -1,431 +1,318 @@
 #include "sampler.h"
 
-#include "fastio.h"
-#include "smc.h"
+#include "ioreg.h"
+#include "power.h"
 
-#include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/CoreServices.h>
 #include <IOKit/IOKitLib.h>
-#include <IOKit/ps/IOPSKeys.h>
-#include <IOKit/ps/IOPowerSources.h>
 #include <SystemConfiguration/SystemConfiguration.h>
 #include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <mach/mach.h>
 #include <net/if.h>
 #include <net/if_mib.h>
+#include <notify.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/param.h>
 #include <sys/sysctl.h>
-#include <unistd.h>
-#include <mach/mach_time.h>
+
+#define MAX_GAP 150  // seconds; the average over a longer pause says nothing about now
 
 static host_t g_host;
 
-// ---- CPU -------------------------------------------------------------------
-static host_cpu_load_info_data_t g_cpu_prev;
-static int g_cpu_primed;
-static int g_ncpu, g_nclusters;
-static uint8_t g_core_cluster[MAX_CORES];
-static char g_cluster_name[3][16];
-static uint32_t g_core_prev[MAX_CORES][CPU_STATE_MAX];
-static int g_cores_primed;
+// Two counters that only grow, turned into rates.
+typedef struct { uint64_t last[2]; double t; } counter_t;
 
-static void cpu_topology_init(void) {
-    int n = 0;
-    size_t sz = sizeof(n);
-    sysctlbyname("hw.logicalcpu", &n, &sz, NULL, 0);
-    g_ncpu = n > MAX_CORES ? MAX_CORES : n;
+static int rate(counter_t *c, double now, uint64_t a, uint64_t b, double *per_s_a, double *per_s_b) {
+    double dt = now - c->t;
+    int ok = c->t > 0 && dt > 0 && dt < MAX_GAP && a >= c->last[0] && b >= c->last[1];
+    *per_s_a = ok ? (double)(a - c->last[0]) / dt : 0;
+    *per_s_b = ok ? (double)(b - c->last[1]) / dt : 0;
+    *c = (counter_t){{a, b}, now};
+    return ok;
+}
 
-    // Cluster type per logical CPU from the device tree ("E", "M", "P").
+static int read_sysctl(const char *name, void *out, size_t size) { return sysctlbyname(name, out, &size, NULL, 0) == 0; }
+
+// ---- CPU -----------------------------------------------------------------------------
+// The device tree knows which type every core has, fastest last in the alphabet: E, M, P.
+// The kernel lists the same types fastest first, with the names macOS uses for them.
+static void find_clusters(snapshot_t *s) {
     char type[MAX_CORES] = {0};
-    io_registry_entry_t cpus = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/cpus");
+    read_sysctl("hw.logicalcpu", &s->cores, sizeof s->cores);
+    s->cores = MIN(s->cores, MAX_CORES);
+    io_registry_entry_t cpus = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/cpus"), cpu;
     io_iterator_t it = 0;
     if (cpus && IORegistryEntryGetChildIterator(cpus, kIODeviceTreePlane, &it) == KERN_SUCCESS) {
-        io_registry_entry_t c;
-        while ((c = IOIteratorNext(it))) {
-            CFTypeRef idv = IORegistryEntryCreateCFProperty(c, CFSTR("logical-cpu-id"), NULL, 0);
-            CFTypeRef ct = IORegistryEntryCreateCFProperty(c, CFSTR("cluster-type"), NULL, 0);
-            int id = -1;
-            if (idv && CFGetTypeID(idv) == CFNumberGetTypeID()) CFNumberGetValue(idv, kCFNumberIntType, &id);
-            else if (idv && CFGetTypeID(idv) == CFDataGetTypeID() && CFDataGetLength(idv) >= 4) memcpy(&id, CFDataGetBytePtr(idv), 4);
-            if (id >= 0 && id < MAX_CORES && ct && CFGetTypeID(ct) == CFDataGetTypeID() && CFDataGetLength(ct) > 0)
-                type[id] = (char)CFDataGetBytePtr(ct)[0];
-            if (idv) CFRelease(idv);
-            if (ct) CFRelease(ct);
-            IOObjectRelease(c);
+        while ((cpu = IOIteratorNext(it))) {
+            CFTypeRef id = IORegistryEntryCreateCFProperty(cpu, CFSTR("logical-cpu-id"), NULL, 0);
+            CFTypeRef kind = IORegistryEntryCreateCFProperty(cpu, CFSTR("cluster-type"), NULL, 0);
+            int n = -1;
+            if (id && CFGetTypeID(id) == CFNumberGetTypeID()) CFNumberGetValue(id, kCFNumberIntType, &n);
+            if (n >= 0 && n < MAX_CORES && kind && CFGetTypeID(kind) == CFDataGetTypeID() && CFDataGetLength(kind) > 0)
+                type[n] = (char)CFDataGetBytePtr(kind)[0];
+            if (id) CFRelease(id);
+            if (kind) CFRelease(kind);
+            IOObjectRelease(cpu);
         }
         IOObjectRelease(it);
     }
     if (cpus) IOObjectRelease(cpus);
 
-    // Order clusters from efficient to fastest: E, M, P. Name them by what exists.
-    int has_e = 0, has_m = 0, has_p = 0;
-    for (int i = 0; i < g_ncpu; i++) { has_e |= type[i] == 'E'; has_m |= type[i] == 'M'; has_p |= type[i] == 'P'; }
-    int idx_e = -1, idx_m = -1, idx_p = -1;
-    g_nclusters = 0;
-    if (has_e) { idx_e = g_nclusters; strcpy(g_cluster_name[g_nclusters++], "Efficiency"); }
-    if (has_m) { idx_m = g_nclusters; strcpy(g_cluster_name[g_nclusters++], "Performance"); }
-    if (has_p) { idx_p = g_nclusters; strcpy(g_cluster_name[g_nclusters++], has_m ? "Super" : "Performance"); }
-    for (int i = 0; i < g_ncpu; i++)
-        g_core_cluster[i] = (uint8_t)(type[i] == 'E' ? idx_e : type[i] == 'M' ? idx_m : type[i] == 'P' ? idx_p : 0);
-    if (!g_nclusters) { g_nclusters = 1; strcpy(g_cluster_name[0], "CPU"); }
-}
-
-static void cpu_total(snapshot_t *s) {
-    host_cpu_load_info_data_t l;
-    mach_msg_type_number_t c = HOST_CPU_LOAD_INFO_COUNT;
-    if (host_statistics(g_host, HOST_CPU_LOAD_INFO, (host_info_t)&l, &c) != KERN_SUCCESS) return;
-    if (g_cpu_primed) {
-        uint32_t u = l.cpu_ticks[CPU_STATE_USER] - g_cpu_prev.cpu_ticks[CPU_STATE_USER];
-        uint32_t sy = l.cpu_ticks[CPU_STATE_SYSTEM] - g_cpu_prev.cpu_ticks[CPU_STATE_SYSTEM];
-        uint32_t id = l.cpu_ticks[CPU_STATE_IDLE] - g_cpu_prev.cpu_ticks[CPU_STATE_IDLE];
-        uint32_t ni = l.cpu_ticks[CPU_STATE_NICE] - g_cpu_prev.cpu_ticks[CPU_STATE_NICE];
-        double tot = (double)u + sy + id + ni;
-        if (tot > 0) {
-            s->cpu_user = (float)((u + ni) / tot);
-            s->cpu_system = (float)(sy / tot);
-            s->cpu_total = s->cpu_user + s->cpu_system;
-        }
+    for (const char *t = "PME"; *t; t++) {
+        int count = 0;
+        for (int i = 0; i < s->cores; i++)
+            if (type[i] == *t) s->cluster[i] = (uint8_t)s->clusters, count++;
+        if (!count) continue;
+        char key[32];
+        snprintf(key, sizeof key, "hw.perflevel%d.name", s->clusters);
+        if (!read_sysctl(key, s->cluster_name[s->clusters], sizeof s->cluster_name[0]))
+            strlcpy(s->cluster_name[s->clusters], "Cores", sizeof s->cluster_name[0]);
+        s->clusters++;
     }
-    g_cpu_prev = l;
-    g_cpu_primed = 1;
+    if (!s->clusters) strlcpy(s->cluster_name[s->clusters++], "Cores", sizeof s->cluster_name[0]);
 }
 
-static void cpu_cores(snapshot_t *s) {
+typedef struct { uint32_t tick[CPU_STATE_MAX]; } ticks_t;
+
+// Shares of the time between two readings, 0 if there was none: when many ask, the kernel
+// answers with what it told somebody else up to a second ago.
+static int shares(const ticks_t *now, ticks_t *last, float *user, float *system) {
+    uint32_t d[CPU_STATE_MAX];
+    for (int i = 0; i < CPU_STATE_MAX; i++) d[i] = now->tick[i] - last->tick[i];  // right even when a counter wraps
+    double all = (double)d[CPU_STATE_USER] + d[CPU_STATE_NICE] + d[CPU_STATE_SYSTEM] + d[CPU_STATE_IDLE];
+    if (all <= 0) return 0;
+    *user = (float)((d[CPU_STATE_USER] + d[CPU_STATE_NICE]) / all);
+    *system = (float)(d[CPU_STATE_SYSTEM] / all);
+    *last = *now;
+    return 1;
+}
+
+static int read_cpu(double now, snapshot_t *s) {
+    static ticks_t last;
+    static double last_t;
+    ticks_t t;
+    float user, system;
+    mach_msg_type_number_t n = HOST_CPU_LOAD_INFO_COUNT;
+    if (host_statistics(g_host, HOST_CPU_LOAD_INFO, (host_info_t)&t, &n) != KERN_SUCCESS || !shares(&t, &last, &user, &system)) return 0;
+    int ok = last_t > 0 && now - last_t < MAX_GAP;
+    if (ok) s->cpu_user = user, s->cpu_system = system, s->cpu = user + system;
+    last_t = now;
+    return ok;
+}
+
+static int read_cores(double now, snapshot_t *s) {
+    static ticks_t last[MAX_CORES];
+    static double last_t;
     natural_t n = 0;
-    processor_info_array_t a = NULL;
-    mach_msg_type_number_t cnt = 0;
-    if (host_processor_info(g_host, PROCESSOR_CPU_LOAD_INFO, &n, &a, &cnt) != KERN_SUCCESS) return;
-    int nc = (int)n > g_ncpu ? g_ncpu : (int)n;
-    double sum[3] = {0}, num[3] = {0};
-    for (int i = 0; i < nc; i++) {
-        uint32_t *t = (uint32_t *)&a[i * CPU_STATE_MAX];
-        if (g_cores_primed) {
-            uint32_t u = t[CPU_STATE_USER] - g_core_prev[i][CPU_STATE_USER];
-            uint32_t sy = t[CPU_STATE_SYSTEM] - g_core_prev[i][CPU_STATE_SYSTEM];
-            uint32_t id = t[CPU_STATE_IDLE] - g_core_prev[i][CPU_STATE_IDLE];
-            uint32_t ni = t[CPU_STATE_NICE] - g_core_prev[i][CPU_STATE_NICE];
-            double tot = (double)u + sy + id + ni;
-            float v = tot > 0 ? (float)((u + sy + ni) / tot) : 0;
-            s->core[i] = v;
-            sum[g_core_cluster[i]] += v;
-            num[g_core_cluster[i]] += 1;
-        }
-        memcpy(g_core_prev[i], t, sizeof(g_core_prev[i]));
-    }
-    vm_deallocate(mach_task_self(), (vm_address_t)a, cnt * sizeof(integer_t));
-    s->ncores = nc;
-    s->nclusters = g_nclusters;
-    for (int k = 0; k < g_nclusters; k++) {
-        memcpy(s->cluster_name[k], g_cluster_name[k], 16);
-        s->cluster_avg[k] = num[k] > 0 ? (float)(sum[k] / num[k]) : 0;
-    }
-    memcpy(s->core_cluster, g_core_cluster, sizeof(g_core_cluster));
-    g_cores_primed = 1;
+    processor_info_array_t info = NULL;
+    mach_msg_type_number_t size = 0;
+    if (host_processor_info(g_host, PROCESSOR_CPU_LOAD_INFO, &n, &info, &size) != KERN_SUCCESS) return 0;
+    const ticks_t *t = (const ticks_t *)info;
+    int ok = last_t > 0 && now - last_t < MAX_GAP;
+    float user, system;
+    for (int i = 0; i < MIN((int)n, s->cores); i++)
+        if (shares(&t[i], &last[i], &user, &system) && ok) s->core[i] = user + system;
+    last_t = now;
+    vm_deallocate(mach_task_self(), (vm_address_t)info, size * sizeof(integer_t));
+    double load = 0;
+    getloadavg(&load, 1);
+    s->load = (float)load;
+    return ok;
 }
 
-// ---- Memory ------------------------------------------------------------------
-static uint64_t g_memsize;
-static vm_size_t g_page;
-static int g_mib_pressure[4], g_mib_swap[4];
-static u_int g_mib_pressure_len, g_mib_swap_len;
+// ---- Memory --------------------------------------------------------------------------
+// "Used" is what Activity Monitor calls it: app memory, wired and compressed. File caches
+// and purgeable memory are handed over as soon as somebody needs them, so they count as free.
+void sampler_memory(const pages_t *p, uint64_t page, snapshot_t *s) {
+    uint64_t all = p->active + p->inactive + p->speculative + p->wired + p->compressed, cached = p->purgeable + p->file_backed;
+    uint64_t used = all > cached ? all - cached : 0, fixed = p->wired + p->compressed;
+    s->mem_used = used * page;
+    s->mem_wired = p->wired * page;
+    s->mem_compressed = p->compressed * page;
+    s->mem_app = (used > fixed ? used - fixed : 0) * page;
+    s->mem_cached = cached * page;
+}
 
-static void mem(snapshot_t *s, int detail) {
+static int read_memory(snapshot_t *s) {
     vm_statistics64_data_t v;
-    mach_msg_type_number_t c = HOST_VM_INFO64_COUNT;
-    if (host_statistics64(g_host, HOST_VM_INFO64, (host_info64_t)&v, &c) != KERN_SUCCESS) return;
-    uint64_t pg = g_page;
-    uint64_t active = v.active_count * pg, inactive = v.inactive_count * pg, spec = v.speculative_count * pg;
-    uint64_t wired = v.wire_count * pg, compressed = v.compressor_page_count * pg;
-    uint64_t purgeable = v.purgeable_count * pg, external = v.external_page_count * pg;
-    // Same definition the original Stats uses (Modules/RAM/readers.swift).
-    uint64_t gross = active + inactive + spec + wired + compressed, reclaim = purgeable + external;
-    uint64_t used = gross > reclaim ? gross - reclaim : 0;
-    s->mem_total = g_memsize;
-    s->mem_used = used;
-    s->mem_free = g_memsize > used ? g_memsize - used : 0;
-    s->mem_wired = wired;
-    s->mem_compressed = compressed;
-    s->mem_app = used > wired + compressed ? used - wired - compressed : 0;
-    s->mem_cache = purgeable + external;
-    int lvl = 1;
-    size_t sz = sizeof(lvl);
-    if (g_mib_pressure_len && sysctl(g_mib_pressure, g_mib_pressure_len, &lvl, &sz, NULL, 0) == 0) s->mem_pressure = lvl;
-    if (detail && g_mib_swap_len) {
-        struct xsw_usage x;
-        sz = sizeof(x);
-        if (sysctl(g_mib_swap, g_mib_swap_len, &x, &sz, NULL, 0) == 0) { s->swap_total = x.xsu_total; s->swap_used = x.xsu_used; }
-    }
+    mach_msg_type_number_t n = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(g_host, HOST_VM_INFO64, (host_info64_t)&v, &n) != KERN_SUCCESS) return 0;
+    sampler_memory(&(pages_t){v.active_count, v.inactive_count, v.speculative_count, v.wire_count, v.compressor_page_count,
+                              v.purgeable_count, v.external_page_count}, vm_kernel_page_size, s);
+    static int mib[4];
+    static size_t len = 4;
+    size_t size = sizeof s->mem_pressure;
+    if (!mib[0] && sysctlnametomib("kern.memorystatus_vm_pressure_level", mib, &len) != 0) return 1;
+    sysctl(mib, (u_int)len, &s->mem_pressure, &size, NULL, 0);
+    return 1;
 }
 
-// ---- GPU -------------------------------------------------------------------
+static int read_swap(snapshot_t *s) {
+    struct xsw_usage x;
+    if (!read_sysctl("vm.swapusage", &x, sizeof x)) return 0;
+    s->swap_used = x.xsu_used;
+    return 1;
+}
+
+// ---- GPU -----------------------------------------------------------------------------
 static io_service_t g_gpu;
-static const fio_key_t g_gpu_keys[3] = {FIO_KEY("Device Utilization %"), FIO_KEY("Renderer Utilization %"),
-                                        FIO_KEY("Tiler Utilization %")};
 
-static void gpu(snapshot_t *s) {
-    int64_t v[3] = {-1, -1, -1};
-    if (!g_gpu || fio_read_numbers(g_gpu, "PerformanceStatistics", g_gpu_keys, 3, v) <= 0 || v[0] < 0) {
-        s->gpu_ok = 0;
-        return;
-    }
-    s->gpu_ok = 1;
-    s->gpu_util = (float)(v[0] > 100 ? 100 : v[0]) / 100.0f;
-    s->gpu_render = v[1] >= 0 ? (float)(v[1] > 100 ? 100 : v[1]) / 100.0f : 0;
-    s->gpu_tiler = v[2] >= 0 ? (float)(v[2] > 100 ? 100 : v[2]) / 100.0f : 0;
+static int read_gpu(snapshot_t *s) {
+    static const ioreg_key_t keys[] = {IOREG_KEY("Device Utilization %"), IOREG_KEY("In use system memory")};
+    int64_t v[2] = {-1, 0};
+    if (ioreg_numbers(g_gpu, "PerformanceStatistics", keys, 2, v) < 1 || v[0] < 0) return 0;
+    s->gpu = (float)MIN(v[0], 100) / 100;
+    s->gpu_memory = (uint64_t)v[1];
+    return 1;
 }
 
-// ---- Disk --------------------------------------------------------------------
-static int g_root_fd = -1;
-static io_registry_entry_t g_disk_driver;
-static int64_t g_disk_prev_r = -1, g_disk_prev_w = -1;
-static uint64_t g_disk_prev_t;  // mach time of the previous disk counter read
+// ---- Disk ----------------------------------------------------------------------------
+static io_registry_entry_t g_disk;          // the driver that counts the startup disk's bytes
 static _Atomic uint64_t g_purgeable;
-static _Atomic double g_purgeable_ts;  // CFAbsoluteTime of last refresh, 0 = never
-static atomic_int g_purgeable_busy;
-static const fio_key_t g_disk_keys[2] = {FIO_KEY("Bytes (Read)"), FIO_KEY("Bytes (Write)")};
 
-static void disk_init(void) {
-    g_root_fd = open("/", O_RDONLY | O_CLOEXEC);
-    struct statfs st;
-    if (fstatfs(g_root_fd, &st) != 0) return;
-    const char *dev = st.f_mntfromname;
-    if (!strncmp(dev, "/dev/", 5)) dev += 5;
-    io_registry_entry_t e = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, dev));
-    for (int depth = 0; e && depth < 64; depth++) {
-        if (IOObjectConformsTo(e, "IOBlockStorageDriver")) { g_disk_driver = e; return; }
-        io_registry_entry_t p = 0;
-        kern_return_t kr = IORegistryEntryGetParentEntry(e, kIOServicePlane, &p);
+static void find_disk(void) {
+    struct statfs fs;
+    if (statfs("/", &fs) != 0 || strncmp(fs.f_mntfromname, "/dev/", 5)) return;
+    io_registry_entry_t e = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, fs.f_mntfromname + 5)), up;
+    while (e && !IOObjectConformsTo(e, "IOBlockStorageDriver")) {
+        if (IORegistryEntryGetParentEntry(e, kIOServicePlane, &up) != KERN_SUCCESS) up = 0;
         IOObjectRelease(e);
-        e = kr == KERN_SUCCESS ? p : 0;
+        e = up;
     }
-    if (e) IOObjectRelease(e);
+    g_disk = e;
 }
 
-void sampler_refresh_purgeable(double max_age_s) {
-    double now = CFAbsoluteTimeGetCurrent();
-    if (now - atomic_load(&g_purgeable_ts) < max_age_s) return;
-    int expected = 0;
-    if (!atomic_compare_exchange_strong(&g_purgeable_busy, &expected, 1)) return;
-    // Slow, mostly waiting work: keep it off the main thread.
+static int read_disk(double now, snapshot_t *s) {
+    static const ioreg_key_t keys[] = {IOREG_KEY("Bytes (Read)"), IOREG_KEY("Bytes (Write)")};
+    static counter_t last;
+    int64_t v[2];
+    return ioreg_numbers(g_disk, "Statistics", keys, 2, v) == 2 && rate(&last, now, (uint64_t)v[0], (uint64_t)v[1], &s->disk_read, &s->disk_write);
+}
+
+static int read_disk_space(snapshot_t *s) {
+    struct statfs fs;
+    if (statfs("/", &fs) != 0) return 0;
+    uint64_t purgeable = g_purgeable;
+    s->disk_total = fs.f_blocks * fs.f_bsize;
+    s->disk_free = fs.f_bavail * fs.f_bsize;
+    s->disk_purgeable = s->disk_free + purgeable <= s->disk_total ? purgeable : 0;
+    return 1;
+}
+
+static int estimate_purgeable(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        CFURLRef url = CFURLCreateWithFileSystemPath(NULL, CFSTR("/"), kCFURLPOSIXPathStyle, true);
-        uint64_t v = CSDiskSpaceGetRecoveryEstimate(url);
-        CFRelease(url);
-        atomic_store(&g_purgeable, v);
-        atomic_store(&g_purgeable_ts, CFAbsoluteTimeGetCurrent());
-        atomic_store(&g_purgeable_busy, 0);
+        CFURLRef root = CFURLCreateWithFileSystemPath(NULL, CFSTR("/"), kCFURLPOSIXPathStyle, true);
+        g_purgeable = CSDiskSpaceGetRecoveryEstimate(root);
+        CFRelease(root);
     });
+    return 1;
 }
 
-static void disk_space(snapshot_t *s) {
-    struct statfs st;
-    if (g_root_fd < 0 || fstatfs(g_root_fd, &st) != 0) return;
-    uint64_t total = (uint64_t)st.f_blocks * st.f_bsize, avail = (uint64_t)st.f_bavail * st.f_bsize;
-    uint64_t purge = atomic_load(&g_purgeable);
-    uint64_t used = total - avail;
-    if (purge > used) purge = 0;
-    s->disk_total = total;
-    s->disk_purgeable = purge;
-    s->disk_free = avail + purge;  // matches Finder/original Stats "available"
+// ---- Network -------------------------------------------------------------------------
+static int g_network_changed = 1;
+
+static void copy_string(CFTypeRef v, char *out, size_t cap) {
+    if (!v || CFGetTypeID(v) != CFStringGetTypeID() || !CFStringGetCString(v, out, (CFIndex)cap, kCFStringEncodingUTF8)) out[0] = 0;
 }
 
-// Rates use the real time between counter reads; the nominal interval can be wrong.
-static double since(uint64_t prev, uint64_t now) {
-    static double tick_s;
-    if (!tick_s) { mach_timebase_info_data_t tb; mach_timebase_info(&tb); tick_s = (double)tb.numer / tb.denom / 1e9; }
-    return prev && now > prev ? (double)(now - prev) * tick_s : 0;
+static CFDictionaryRef network_state(const char *before, const char *id, const char *after) {
+    CFStringRef key = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s%s%s"), before, id, after);
+    CFPropertyListRef v = SCDynamicStoreCopyValue(NULL, key);
+    CFRelease(key);
+    if (!v || CFGetTypeID(v) == CFDictionaryGetTypeID()) return v;
+    CFRelease(v);
+    return NULL;
 }
 
-static void disk_io(snapshot_t *s, double unused_dt) {
-    (void)unused_dt;
-    int64_t v[2] = {-1, -1};
-    if (!g_disk_driver || fio_read_numbers(g_disk_driver, "Statistics", g_disk_keys, 2, v) < 2) return;
-    uint64_t now = mach_absolute_time();
-    double dt = since(g_disk_prev_t, now);
-    g_disk_prev_t = now;
-    s->disk_read_bps = s->disk_write_bps = 0;
-    if (g_disk_prev_r >= 0 && dt > 0) {
-        s->disk_read_bps = v[0] >= g_disk_prev_r ? (double)(v[0] - g_disk_prev_r) / dt : 0;
-        s->disk_write_bps = v[1] >= g_disk_prev_w ? (double)(v[1] - g_disk_prev_w) / dt : 0;
-    }
-    g_disk_prev_r = v[0];
-    g_disk_prev_w = v[1];
-}
-
-// ---- Network -------------------------------------------------------------------
-static unsigned g_net_ifindex;
-static char g_net_ifname[16];
-static uint64_t g_net_prev_in, g_net_prev_out;
-static int g_net_primed, g_net_stale = 1;
-static uint64_t g_net_prev_t;
-
-void sampler_net_invalidate(void) { g_net_stale = 1; }
-
-void sampler_reprime_rates(void) {  // after a gap in sampling: next rate read is a baseline
-    g_net_primed = 0;
-    g_disk_prev_r = g_disk_prev_w = -1;
-}
-
-static void net_resolve(void) {
-    g_net_stale = 0;
-    g_net_ifindex = 0;
-    g_net_ifname[0] = 0;
-    g_net_primed = 0;
-    CFDictionaryRef d = SCDynamicStoreCopyValue(NULL, CFSTR("State:/Network/Global/IPv4"));
-    if (!d) d = SCDynamicStoreCopyValue(NULL, CFSTR("State:/Network/Global/IPv6"));  // IPv6-only networks
-    if (!d) return;
-    CFStringRef name = CFGetTypeID(d) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(d, CFSTR("PrimaryInterface")) : NULL;
-    if (name && CFGetTypeID(name) == CFStringGetTypeID() &&
-        CFStringGetCString(name, g_net_ifname, sizeof(g_net_ifname), kCFStringEncodingUTF8))
-        g_net_ifindex = if_nametoindex(g_net_ifname);
+static unsigned find_interface(snapshot_t *s) {
+    char service[64] = "";
+    s->interface[0] = s->network[0] = s->address[0] = 0;
+    CFDictionaryRef d = network_state("State:/Network/Global/", "", "IPv4");
+    if (!d) d = network_state("State:/Network/Global/", "", "IPv6");
+    if (!d) return 0;
+    copy_string(CFDictionaryGetValue(d, CFSTR("PrimaryInterface")), s->interface, sizeof s->interface);
+    copy_string(CFDictionaryGetValue(d, CFSTR("PrimaryService")), service, sizeof service);
     CFRelease(d);
-}
-
-static void net(snapshot_t *s, double unused_dt) {
-    (void)unused_dt;
-    if (g_net_stale) net_resolve();
-    s->net_ok = 0;
-    s->net_in_bps = s->net_out_bps = 0;  // offline or priming: no stale rates on screen
-    if (!g_net_ifindex) { s->net_in_total = s->net_out_total = 0; s->net_if[0] = 0; return; }
-    int mib[6] = {CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, (int)g_net_ifindex, IFDATA_GENERAL};
-    struct ifmibdata md;
-    size_t len = sizeof(md);
-    if (sysctl(mib, 6, &md, &len, NULL, 0) != 0) { g_net_stale = 1; return; }
-    uint64_t in = md.ifmd_data.ifi_ibytes, out = md.ifmd_data.ifi_obytes;
-    uint64_t now = mach_absolute_time();
-    double dt = since(g_net_prev_t, now);
-    g_net_prev_t = now;
-    if (g_net_primed && dt > 0) {
-        s->net_in_bps = in >= g_net_prev_in ? (double)(in - g_net_prev_in) / dt : 0;
-        s->net_out_bps = out >= g_net_prev_out ? (double)(out - g_net_prev_out) / dt : 0;
+    if ((d = network_state("Setup:/Network/Service/", service, "/Interface"))) {
+        copy_string(CFDictionaryGetValue(d, CFSTR("UserDefinedName")), s->network, sizeof s->network);
+        CFRelease(d);
     }
-    g_net_prev_in = in;
-    g_net_prev_out = out;
-    g_net_primed = 1;
-    s->net_ok = 1;
-    s->net_in_total = in;
-    s->net_out_total = out;
-    memcpy(s->net_if, g_net_ifname, sizeof(s->net_if));
-}
-
-// ---- Battery ---------------------------------------------------------------------
-void sampler_battery(snapshot_t *s) {
-    s->batt_present = 0;
-    CFTypeRef info = IOPSCopyPowerSourcesInfo();
-    if (!info) return;
-    CFArrayRef list = IOPSCopyPowerSourcesList(info);
-    for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++) {
-        CFDictionaryRef d = IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));
-        if (!d) continue;
-        CFStringRef type = CFDictionaryGetValue(d, CFSTR(kIOPSTypeKey));
-        if (!type || CFStringCompare(type, CFSTR(kIOPSInternalBatteryType), 0) != kCFCompareEqualTo) continue;
-        int cur = 0, max = 100, tte = -1, ttf = -1;
-        CFNumberRef n;
-        if ((n = CFDictionaryGetValue(d, CFSTR(kIOPSCurrentCapacityKey)))) CFNumberGetValue(n, kCFNumberIntType, &cur);
-        if ((n = CFDictionaryGetValue(d, CFSTR(kIOPSMaxCapacityKey)))) CFNumberGetValue(n, kCFNumberIntType, &max);
-        if ((n = CFDictionaryGetValue(d, CFSTR(kIOPSTimeToEmptyKey)))) CFNumberGetValue(n, kCFNumberIntType, &tte);
-        if ((n = CFDictionaryGetValue(d, CFSTR(kIOPSTimeToFullChargeKey)))) CFNumberGetValue(n, kCFNumberIntType, &ttf);
-        CFBooleanRef b = CFDictionaryGetValue(d, CFSTR(kIOPSIsChargingKey));
-        CFStringRef st = CFDictionaryGetValue(d, CFSTR(kIOPSPowerSourceStateKey));
-        s->batt_present = 1;
-        s->batt_level = max > 0 ? (float)cur / (float)max : 0;
-        s->batt_charging = b && CFBooleanGetValue(b);
-        s->batt_ac = st && CFStringCompare(st, CFSTR(kIOPSACPowerValue), 0) == kCFCompareEqualTo;
-        s->batt_minutes = s->batt_charging ? ttf : (s->batt_ac ? -1 : tte);
-        break;
+    if ((d = network_state("State:/Network/Interface/", s->interface, "/IPv4"))) {
+        CFArrayRef list = CFDictionaryGetValue(d, CFSTR("Addresses"));
+        if (list && CFGetTypeID(list) == CFArrayGetTypeID() && CFArrayGetCount(list)) copy_string(CFArrayGetValueAtIndex(list, 0), s->address, sizeof s->address);
+        CFRelease(d);
     }
-    if (list) CFRelease(list);
-    CFRelease(info);
+    return if_nametoindex(s->interface);
 }
 
-// ---- Accessory batteries --------------------------------------------------------------
-static void bt_add(snapshot_t *s, const char *name, float level, int charging) {
-    for (int i = 0; i < s->nbt; i++)
-        if (!strcmp(s->bt[i].name, name)) return;  // same device from two sources
-    if (s->nbt >= 8 || level < 0 || level > 1) return;
-    strlcpy(s->bt[s->nbt].name, name, sizeof s->bt[0].name);
-    s->bt[s->nbt].level = level;
-    s->bt[s->nbt].charging = charging;
-    s->nbt++;
-}
-
-void sampler_bluetooth(snapshot_t *s) {
-    s->nbt = 0;
-    // 1) IOPS accessory power sources (what `pmset -g accps` lists).
-    CFTypeRef info = IOPSCopyPowerSourcesInfo();
-    CFArrayRef list = info ? IOPSCopyPowerSourcesList(info) : NULL;
-    for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++) {
-        CFDictionaryRef d = IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));
-        if (!d) continue;
-        CFStringRef type = CFDictionaryGetValue(d, CFSTR(kIOPSTypeKey));
-        if (!type || CFStringCompare(type, CFSTR(kIOPSInternalBatteryType), 0) == kCFCompareEqualTo ||
-            CFStringCompare(type, CFSTR(kIOPSUPSType), 0) == kCFCompareEqualTo) continue;
-        CFStringRef nm = CFDictionaryGetValue(d, CFSTR(kIOPSNameKey));
-        CFNumberRef cur = CFDictionaryGetValue(d, CFSTR(kIOPSCurrentCapacityKey)), mx = CFDictionaryGetValue(d, CFSTR(kIOPSMaxCapacityKey));
-        int c = -1, m = 100;
-        if (cur) CFNumberGetValue(cur, kCFNumberIntType, &c);
-        if (mx) CFNumberGetValue(mx, kCFNumberIntType, &m);
-        CFBooleanRef ch = CFDictionaryGetValue(d, CFSTR(kIOPSIsChargingKey));
-        char name[40] = "Accessory";
-        if (nm) CFStringGetCString(nm, name, sizeof name, kCFStringEncodingUTF8);
-        if (c >= 0 && m > 0) bt_add(s, name, (float)c / (float)m, ch && CFBooleanGetValue(ch));
+static int read_network(double now, snapshot_t *s) {
+    static unsigned interface;
+    static counter_t last;
+    if (g_network_changed) {
+        g_network_changed = 0;
+        interface = find_interface(s);
+        last.t = 0;
     }
-    if (list) CFRelease(list);
-    if (info) CFRelease(info);
-    // 2) Apple HID devices that report BatteryPercent.
-    io_iterator_t it = 0;
-    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleDeviceManagementHIDEventService"), &it) != KERN_SUCCESS) return;
-    io_object_t o;
-    while ((o = IOIteratorNext(it))) {
-        CFTypeRef pct = IORegistryEntryCreateCFProperty(o, CFSTR("BatteryPercent"), NULL, 0);
-        CFTypeRef prod = IORegistryEntryCreateCFProperty(o, CFSTR("Product"), NULL, 0);
-        int v = -1;
-        if (pct && CFGetTypeID(pct) == CFNumberGetTypeID()) CFNumberGetValue(pct, kCFNumberIntType, &v);
-        char name[40] = "Bluetooth device";
-        if (prod && CFGetTypeID(prod) == CFStringGetTypeID()) CFStringGetCString(prod, name, sizeof name, kCFStringEncodingUTF8);
-        if (v >= 0) bt_add(s, name, (float)v / 100.0f, 0);
-        if (pct) CFRelease(pct);
-        if (prod) CFRelease(prod);
-        IOObjectRelease(o);
-    }
-    IOObjectRelease(it);
+    int mib[] = {CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, (int)interface, IFDATA_GENERAL};
+    struct ifmibdata d;
+    size_t size = sizeof d;
+    s->online = interface && sysctl(mib, 6, &d, &size, NULL, 0) == 0;
+    s->net_in = s->net_out = 0;
+    if (!s->online) return 1;  // no connection, no traffic
+    return rate(&last, now, d.ifmd_data.ifi_ibytes, d.ifmd_data.ifi_obytes, &s->net_in, &s->net_out);
 }
 
-// ---- Entry points -------------------------------------------------------------------
-void sampler_init(void) {
+// ---- Entry points --------------------------------------------------------------------
+static int announced(const char *name, int *token) {
+    int news = 0;
+    if (!*token && notify_register_check(name, token) != NOTIFY_STATUS_OK) *token = -1;
+    return *token > 0 && notify_check(*token, &news) == NOTIFY_STATUS_OK && news;  // the first time counts as news
+}
+
+unsigned sampler_news(void) {
+    static int power, network;
+    g_network_changed |= announced("com.apple.system.config.network_change", &network);
+    return announced("com.apple.system.powersources", &power) ? SOURCE(SRC_BATTERY) : 0;
+}
+
+void sampler_init(snapshot_t *s) {
+    memset(s, 0, sizeof *s);
+    s->mem_pressure = 1;
+    s->battery_minutes = -1;
     g_host = mach_host_self();
-    host_page_size(g_host, &g_page);
-    size_t sz = sizeof(g_memsize);
-    sysctlbyname("hw.memsize", &g_memsize, &sz, NULL, 0);
-    size_t ml = 4;
-    if (sysctlnametomib("kern.memorystatus_vm_pressure_level", g_mib_pressure, &ml) == 0) g_mib_pressure_len = (u_int)ml;
-    ml = 4;
-    if (sysctlnametomib("vm.swapusage", g_mib_swap, &ml) == 0) g_mib_swap_len = (u_int)ml;
-    cpu_topology_init();
+    find_clusters(s);
+    find_disk();
     g_gpu = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOAccelerator"));
-    disk_init();
-    // Prime accumulators so the first visible sample is a real delta.
-    snapshot_t tmp;
-    memset(&tmp, 0, sizeof(tmp));
-    cpu_total(&tmp);
-    gpu(&tmp);
+    s->has_gpu = g_gpu != 0;
+    read_sysctl("hw.memsize", &s->mem_total, sizeof s->mem_total);
+    struct timeval boot = {0};
+    read_sysctl("kern.boottime", &boot, sizeof boot);
+    s->boot_time = boot.tv_sec;
 }
 
-void sampler_collect(unsigned need, double dt, snapshot_t *s) {
-    if (need & NEED_CPU) cpu_total(s);
-    if (need & NEED_CPU_CORES) cpu_cores(s);
-    else g_cores_primed = 0;
-    if (need & NEED_LOAD) getloadavg(s->load, 3);
-    if (need & (NEED_MEM | NEED_MEM_DETAIL)) mem(s, (need & NEED_MEM_DETAIL) != 0);
-    if (need & NEED_GPU) gpu(s);
-    if (need & NEED_DISK_SPACE) disk_space(s);
-    if (need & NEED_DISK_IO) disk_io(s, dt);
-    else g_disk_prev_r = -1;
-    if (need & NEED_NET) net(s, dt);
-    else g_net_primed = 0;
-    if (need & NEED_SENSORS) smc_sensors(s);
+unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
+    unsigned done = 0;
+#define READ(source, call) if (sources & SOURCE(source) && (call)) done |= SOURCE(source)
+    READ(SRC_CPU, read_cpu(now, s));
+    READ(SRC_CORES, read_cores(now, s));
+    READ(SRC_GPU, read_gpu(s));
+    READ(SRC_MEMORY, read_memory(s));
+    READ(SRC_SWAP, read_swap(s));
+    READ(SRC_NETWORK, read_network(now, s));
+    READ(SRC_DISK, read_disk(now, s));
+    READ(SRC_DISK_SPACE, read_disk_space(s));
+    READ(SRC_PURGEABLE, estimate_purgeable());
+    READ(SRC_WATTS, power_watts(s));
+    READ(SRC_CPU_TEMP, power_cpu_temp(s));
+    READ(SRC_GPU_TEMP, power_gpu_temp(s));
+    READ(SRC_FANS, power_fans(s));
+    READ(SRC_BATTERY, power_battery(s));
+    READ(SRC_POWER_DETAIL, power_detail(s));
+#undef READ
+    return done;
 }
