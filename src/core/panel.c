@@ -220,6 +220,8 @@ static const struct { const char *name, *key; int minutes; } kRange[RANGE_COUNT]
     [RANGE_LIVE] = {"5 minutes", "5m", 5}, [RANGE_HOUR] = {"1 hour", "1h", 60}, [RANGE_DAY] = {"24 hours", "24h", 24 * 60}, [RANGE_WEEK] = {"7 days", "7d", HISTORY_MINUTES},
 };
 
+static float stem_x(const draw_t *d) { return PLOT_X + ((float)d->chart->at + 0.5f) / d->c->scale; }
+
 static void load_chart(draw_t *d, chart_t *k) {
     const snapshot_t *s = &d->s->snapshot;
     series_t series[2];
@@ -345,7 +347,7 @@ static void draw_chart(draw_t *d, int unused) {
     if (k->series > 1) gfx_graph(d->c, PLOT_X, PLOT_TOP, PLOT_W, d->chart_h, level[1], 1.5f, d->t->ink2, 0);
     draw_scale(d, top);
     // The number above stands on this point.
-    float x = PLOT_X + ((float)k->at + 0.5f) / d->c->scale, base = PLOT_TOP + d->chart_h;
+    float x = stem_x(d), base = PLOT_TOP + d->chart_h;
     for (int i = 0; i < k->series; i++) {
         float v = k->value[i], rise = isnan(v) ? 0 : d->chart_h * fminf(v / top, 1);
         float y = base - roundf(rise * d->c->scale) / d->c->scale;  // whole pixels: less than that is no reason to draw again
@@ -357,10 +359,39 @@ static void draw_chart(draw_t *d, int unused) {
 }
 
 // ---- The title and the number ----------------------------------------------------------
-static void hero_text(metric_t m, float v, char *out) {
+// The number, and beside it a note: "now", the peak of that moment, or what the second series
+// has there.
+typedef struct {
+    char value[FMT_CAP], more[8 + FMT_CAP];  // more: the second value or the peak
+    const char *word, *name;                 // of the value, and of the second one
+} hero_t;
+
+static void hero_value(metric_t m, float v, char *out) {
     if (m == M_NETWORK || m == M_DISK) fmt_rate(out, v);
     else if (m == M_POWER) fmt_watts(out, v);
     else fmt_percent(out, v);
+}
+
+static hero_t hero_texts(const draw_t *d, const chart_t *k) {
+    static const char *const kWord[M_COUNT][2] = {[M_NETWORK] = {"in", "out"}, [M_DISK] = {"read", "write"}};
+    metric_t m = (metric_t)d->v->page;
+    hero_t h = {.word = "", .name = ""};
+    if (isnan(k->value[0])) {
+        strlcpy(h.value, k->cursor < 0 ? "--" : "No data", sizeof h.value);
+        return h;
+    }
+    hero_value(m, k->value[0], h.value);
+    if (k->series > 1) {
+        h.word = kWord[m][0], h.name = kWord[m][1];
+        if (isnan(k->value[1])) strlcpy(h.more, "--", sizeof h.more);
+        else hero_value(m, k->value[1], h.more);
+    } else if (k->cursor < 0) {
+        h.word = "now";
+    } else if (d->v->range != RANGE_LIVE) {
+        strlcpy(h.more, "peak ", sizeof h.more);
+        hero_value(m, k->peak[0][k->cursor], h.more + 5);
+    }
+    return h;
 }
 
 static void cursor_sentence(const draw_t *d, const chart_t *k, char *out, size_t cap) {
@@ -415,44 +446,36 @@ static float into_panel(float a, float a_width, float b, float b_width) {
     return from < PAD ? PAD - from : fminf(PAD + CONTENT - to, 0);
 }
 
-// The number stands on the point of the chart it is about: now, or what is under the mouse.
-// Beside it, on the side with more room, a note: "now", the peak of that moment, or what the
-// second series has there.
+// The number stands on the point of the chart it is about: now, or what is under the mouse. It
+// is on the side of the stem with more room, and keeps together with its word. The note goes
+// beyond them, or across the stem if that moves them less.
 static void draw_hero(draw_t *d, int unused) {
-    static const char *const kWord[M_COUNT][2] = {[M_NETWORK] = {"in", "out"}, [M_DISK] = {"read", "write"}};
     const chart_t *k = d->chart;
-    metric_t m = (metric_t)d->v->page;
-    int none = isnan(k->value[0]), two = k->series > 1 && !none, left = k->at >= k->n / 2;  // left: of the stem is where the number is
-    float scale = d->c->scale, x = PLOT_X + ((float)k->at + 0.5f) / scale;
-    char value[FMT_CAP], other[FMT_CAP] = "--", peak[8 + FMT_CAP] = "", said[96];
-    const char *word = two ? kWord[m][0] : none || k->cursor >= 0 ? "" : "now";
-    if (!two && !none && k->cursor >= 0 && d->v->range != RANGE_LIVE) strlcpy(peak, "peak ", sizeof peak), hero_text(m, k->peak[0][k->cursor], peak + 5);
-    if (none) strlcpy(value, k->cursor < 0 ? "--" : "No data", sizeof value);
-    else hero_text(m, k->value[0], value);
-    if (two && !isnan(k->value[1])) hero_text(m, k->value[1], other);
+    const hero_t h = hero_texts(d, k);
+    char said[96];
     sentence(d, k, said, sizeof said);
     draw_title(d, said);
 
-    // The number and its word keep together. The second value or the peak goes beyond them,
-    // or across the stem if there is more room.
-    float w = gfx_number_width(F_HERO, scale, value), own = w + (word[0] ? 7 + gfx_text_width(F_BODY, scale, word) : 0);
-    float name = two ? 11 + gfx_text_width(F_BODY, scale, kWord[m][1]) + 4 : 0, second = two ? name + gfx_number_width(F_BODY, scale, other) : peak[0] ? gfx_number_width(F_BODY, scale, peak) : 0;
-    float beyond = left ? x - own - 10 - second : x + own + 10, across = left ? x + 7 : x - 7 - second;
-    float shift = into_panel(left ? x - own : x, own, beyond, second), shift_across = into_panel(left ? x - own : x, own, across, second);
+    int left = k->at >= k->n / 2;
+    float scale = d->c->scale, x = stem_x(d), y = HERO_BASELINE;
+    float w = gfx_number_width(F_HERO, scale, h.value), own = w + (h.word[0] ? 7 + gfx_text_width(F_BODY, scale, h.word) : 0);
+    float name = h.name[0] ? 11 + gfx_text_width(F_BODY, scale, h.name) + 4 : 0, more = h.more[0] ? name + gfx_number_width(F_BODY, scale, h.more) : 0;
+    float beyond = left ? x - own - 10 - more : x + own + 10, across = left ? x + 7 : x - 7 - more;
+    float shift = into_panel(left ? x - own : x, own, beyond, more), shift_across = into_panel(left ? x - own : x, own, across, more);
     if (fabsf(shift_across) < fabsf(shift)) shift = shift_across, beyond = across;
     x += shift;
-    number(d, F_HERO, left ? x - w : x, HERO_BASELINE, ALIGN_LEFT, value, d->t->ink);
-    if (word[0]) text(d, F_BODY, left ? x - own : x + w + 7, HERO_BASELINE, ALIGN_LEFT, 0, word, d->t->ink2);
-    if (two) {
-        x = beyond + shift;
-        gfx_round(d->c, x, HERO_BASELINE - 7.5f, 7, 7, 3.5f, d->t->ink2);
-        text(d, F_BODY, x + 11, HERO_BASELINE, ALIGN_LEFT, 0, kWord[m][1], d->t->ink2);
-        number(d, F_BODY, x + name, HERO_BASELINE, ALIGN_LEFT, other, d->t->ink2);
-        snprintf(g_chart, sizeof g_chart, "%s %s, %s %s, %s", value, word, other, kWord[m][1], said);
-    } else {
-        if (peak[0]) number(d, F_BODY, beyond + shift, HERO_BASELINE, ALIGN_LEFT, peak, d->t->ink2), word = peak;
-        snprintf(g_chart, sizeof g_chart, word[0] ? "%s, %s, %s" : "%s, %.0s%s", value, word, said);
+    beyond += shift;
+    number(d, F_HERO, left ? x - w : x, y, ALIGN_LEFT, h.value, d->t->ink);
+    if (h.word[0]) text(d, F_BODY, left ? x - own : x + w + 7, y, ALIGN_LEFT, 0, h.word, d->t->ink2);
+    if (h.name[0]) {
+        gfx_round(d->c, beyond, y - 7.5f, 7, 7, 3.5f, d->t->ink2);
+        text(d, F_BODY, beyond + 11, y, ALIGN_LEFT, 0, h.name, d->t->ink2);
     }
+    if (h.more[0]) number(d, F_BODY, beyond + name, y, ALIGN_LEFT, h.more, d->t->ink2);
+
+    const char *note = h.more[0] ? h.more : h.word;
+    if (h.name[0]) snprintf(g_chart, sizeof g_chart, "%s %s, %s %s, %s", h.value, h.word, h.more, h.name, said);
+    else snprintf(g_chart, sizeof g_chart, "%s%s%s, %s", h.value, note[0] ? ", " : "", note, said);
 }
 
 // ---- Facts ---------------------------------------------------------------------------
