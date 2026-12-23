@@ -22,13 +22,16 @@ static NSString *string_of(const char *s) {  // names can be cut in the middle o
 }
 
 // ---- Accessibility -------------------------------------------------------------------
-// VoiceOver and friends see every region as an element of its own.
+// VoiceOver and friends see every region as an element of its own, the tiles as tabs and
+// the ranges as radio buttons.
 static BOOL can_press(region_kind_t kind) { return kind != R_NONE && kind != R_CHART && kind != R_TEXT; }
 
 @interface RegionElement : NSAccessibilityElement
 @property (nonatomic, weak) PanelView *view;
 @property (nonatomic) region_t region;
 @end
+
+static BOOL is_choice(region_kind_t kind) { return kind == R_TILE || kind == R_RANGE; }
 
 @implementation RegionElement
 - (NSString *)describe:(BOOL)value {
@@ -43,10 +46,17 @@ static BOOL can_press(region_kind_t kind) { return kind != R_NONE && kind != R_C
 }
 - (NSAccessibilityRole)accessibilityRole {
     region_kind_t kind = self.region.kind;
+    if (is_choice(kind)) return NSAccessibilityRadioButtonRole;
     return kind == R_CHART ? NSAccessibilityImageRole : kind == R_TEXT ? NSAccessibilityStaticTextRole : NSAccessibilityButtonRole;
 }
-- (NSString *)accessibilityLabel { return [self describe:NO]; }
-- (id)accessibilityValue { return [self describe:YES]; }
+- (NSAccessibilitySubrole)accessibilitySubrole { return self.region.kind == R_TILE ? NSAccessibilityTabButtonSubrole : nil; }
+- (NSString *)accessibilityLabel {
+    NSString *label = [self describe:NO];
+    return self.region.kind == R_TILE ? [NSString stringWithFormat:@"%@, %@", label, [self describe:YES]] : label;
+}
+- (id)accessibilityValue {  // of a choice: whether it is the one
+    return is_choice(self.region.kind) ? @(self.isAccessibilitySelected) : [self describe:YES];
+}
 - (BOOL)isAccessibilitySelected {
     region_t r = self.region;
     return (r.kind == R_TILE && r.index == self.view.state->page) || (r.kind == R_RANGE && r.index == (int)self.view.state->range);
@@ -77,6 +87,7 @@ static BOOL can_press(region_kind_t kind) { return kind != R_NONE && kind != R_C
     region_t _pressed;  // waits for the mouse button to come up
     NSPoint _mouse;
     NSMutableDictionary<NSNumber *, RegionElement *> *_elements;
+    NSAccessibilityElement *_tabs, *_ranges;
 }
 
 - (BOOL)isFlipped { return YES; }
@@ -209,6 +220,14 @@ static BOOL can_press(region_kind_t kind) { return kind != R_NONE && kind != R_C
 }
 
 // ---- Accessibility -------------------------------------------------------------------
+- (NSAccessibilityElement *)groupOf:(region_kind_t)kind {  // nil: stands alone
+    if (!_tabs) {
+        _tabs = [NSAccessibilityElement accessibilityElementWithRole:NSAccessibilityTabGroupRole frame:NSZeroRect label:@"Pages" parent:self];
+        _ranges = [NSAccessibilityElement accessibilityElementWithRole:NSAccessibilityRadioGroupRole frame:NSZeroRect label:@"Time range" parent:self];
+    }
+    return kind == R_TILE ? _tabs : kind == R_RANGE ? _ranges : nil;
+}
+
 - (RegionElement *)elementOf:(const region_t *)r {  // the same for the same region every time, or VoiceOver loses its place
     NSNumber *key = @(((int64_t)r->kind << 32) + r->index);
     if (!_elements) _elements = [NSMutableDictionary dictionary];
@@ -216,7 +235,7 @@ static BOOL can_press(region_kind_t kind) { return kind != R_NONE && kind != R_C
     if (!e) {
         e = _elements[key] = [RegionElement new];
         e.view = self;
-        e.accessibilityParent = self;
+        e.accessibilityParent = [self groupOf:r->kind] ?: self;
     }
     e.region = *r;
     return e;
@@ -225,7 +244,15 @@ static BOOL can_press(region_kind_t kind) { return kind != R_NONE && kind != R_C
 - (NSArray *)accessibilityChildren {
     NSMutableArray *children = [NSMutableArray array];
     if (_elements.count > 4 * MAX_REGIONS) _elements = nil;  // mostly apps that are gone
-    for (int i = 0; i < _regions; i++) [children addObject:[self elementOf:&_region[i]]];
+    for (int i = 0; i < _regions; i++) {
+        RegionElement *e = [self elementOf:&_region[i]];
+        NSAccessibilityElement *group = [self groupOf:_region[i].kind];
+        if (!group) { [children addObject:e]; continue; }
+        BOOL first = ![children containsObject:group];
+        if (first) [children addObject:group];
+        group.accessibilityChildren = first ? @[e] : [group.accessibilityChildren arrayByAddingObject:e];
+        group.accessibilityFrame = first ? e.accessibilityFrame : NSUnionRect(group.accessibilityFrame, e.accessibilityFrame);
+    }
     return children;
 }
 
