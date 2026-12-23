@@ -345,6 +345,9 @@ static NSView *background(NSView *content) {
         NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:content.frame];
         glass.cornerRadius = 18;
         glass.contentView = content;
+        glass.wantsLayer = YES;  // or the window's shadow has square corners behind the round ones
+        glass.layer.cornerRadius = glass.cornerRadius;
+        glass.layer.masksToBounds = YES;
         return glass;
     }
 #endif
