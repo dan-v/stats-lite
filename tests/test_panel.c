@@ -4,6 +4,7 @@
 #include "test.h"
 
 #include <stdlib.h>
+#include <time.h>
 
 static state_t g_state;
 static region_t g_region[MAX_REGIONS];
@@ -23,15 +24,18 @@ static int count(int n, region_kind_t kind) {
 static void check_page(view_t v) {
     int n = draw(v);
     CHECK(count(n, R_TILE) == PAGE_COUNT && count(n, R_RANGE) == RANGE_COUNT && count(n, R_CHART) == 1);
-    CHECK(count(n, R_SETTINGS) == 1 && count(n, R_ACTIVITY_MONITOR) == 1 && count(n, R_APP) == g_state.apps);
+    CHECK(count(n, R_SETTINGS) == 1 && count(n, R_ACTIVITY_MONITOR) == 1 && count(n, R_APP) <= g_state.apps);
+    CHECK(count(n, R_APP) == g_state.apps || g_canvas.h < PANEL_HEIGHT * g_canvas.scale);
+    CHECK(count(n, R_TEXT) > 0 && n < MAX_REGIONS);
     for (int i = 0; i < n; i++) {
         const region_t *r = &g_region[i];
-        CHECK(r->x >= 0 && r->y >= 0 && r->x + r->w <= PANEL_WIDTH && r->y + r->h <= PANEL_HEIGHT && r->w > 10 && r->h > 10);
-        CHECK(panel_hit(g_region, n, r->x + r->w / 2, r->y + r->h / 2) == r);  // so no two overlap
-        char label[64], value[64];
+        CHECK(r->x >= 0 && r->y >= 0 && r->x + r->w <= PANEL_WIDTH && (r->y + r->h) * g_canvas.scale <= (float)g_canvas.h && r->w > 10 && r->h > 10);
+        const region_t *hit = panel_hit(g_region, n, r->x + r->w / 2, r->y + r->h / 2);
+        CHECK(r->kind == R_TEXT ? !hit || hit->kind != R_TEXT : hit == r);  // so no two overlap
+        char label[64], value[MAX_SPOKEN];
         panel_describe(r, &v, &g_state, label, value);
         CHECK(label[0]);
-        CHECK(value[0] || (r->kind != R_TILE && r->kind != R_APP));
+        CHECK(value[0] || r->kind == R_RANGE || r->kind == R_SETTINGS || r->kind == R_ACTIVITY_MONITOR);
     }
 }
 
@@ -61,7 +65,7 @@ static void pointing_at_anything_works(void) {
 // Three frames in turns, as in the app: after any change each shows what a drawing from scratch shows.
 static void held_frames_are_complete(void) {
     static panel_held_t held[3];
-    canvas_t frame[3];
+    canvas_t frame[3], whole = g_canvas;
     size_t size = (size_t)g_canvas.stride * (size_t)g_canvas.h * 4;
     for (int i = 0; i < 3; i++) frame[i] = g_canvas, frame[i].px = calloc(1, size);
     state_t normal = g_state;
@@ -72,18 +76,150 @@ static void held_frames_are_complete(void) {
         if (rand() % 6 == 0) v.page = rand() % PAGE_COUNT, g_state.apps = demo_apps((usage_t)v.page, g_state.app, rand() % (APP_ROWS + 1));
         if (rand() % 6 == 0) v.range = (range_t)(rand() % RANGE_COUNT);
         if (rand() % 9 == 0) v.look = rand() % 4;
-        if (rand() % 2) v.hover = (region_kind_t)(rand() % 7), v.hover_index = rand() % 6, v.hover_x = (float)(rand() % 300);
+        if (rand() % 2) v.hover = (region_kind_t)(rand() % 7), v.hover_index = v.hover == R_APP ? 500 + rand() % 9 : rand() % 6, v.hover_x = (float)(rand() % 300);
+        if (rand() % 2) v.focus = (region_kind_t)(rand() % 7), v.focus_index = v.focus == R_APP ? 500 + rand() % 9 : rand() % 6;
+        if (rand() % 9 == 0) g_canvas.h = (int)((PANEL_HEIGHT - (float)(rand() % 3 * 40)) * g_canvas.scale);
+        g_state.page = rand() % 6 ? v.page : -1;  // the engine may be late
         if (rand() % 2) s->cpu = (float)(rand() % 100) / 100, s->core[rand() % s->cores] = s->cpu, s->mem_app += 1u << 24, s->net_in *= 1.1;
         if (rand() % 9 == 0) s->mem_pressure = 1 + rand() % 4, s->accessories = rand() % (MAX_ACCESSORIES + 1), s->has_battery ^= 1;
         if (rand() % 2) g_state.now += 1, g_state.unix_now += 1, history_add(H_CPU, g_state.now, g_state.unix_now, 1, s->cpu);
         int at = k % 3, was = (k + 2) % 3;
         region_t region[MAX_REGIONS];
+        for (int i = 0; i < 3; i++) frame[i].h = g_canvas.h;
         int n = panel_draw(&frame[at], &v, &g_state, region, &held[at], &frame[was], &held[was]);
-        CHECK(draw(v) == n && !memcmp(region, g_region, (size_t)n * sizeof *region));
-        CHECK(!memcmp(frame[at].px, g_canvas.px, size));
+        CHECK(panel_draw(&g_canvas, &v, &g_state, g_region, NULL, NULL, NULL) == n && !memcmp(region, g_region, (size_t)n * sizeof *region));
+        CHECK(!memcmp(frame[at].px, g_canvas.px, (size_t)g_canvas.stride * (size_t)g_canvas.h * 4));
     }
     for (int i = 0; i < 3; i++) free(frame[i].px);
+    g_canvas = whole;
     g_state = normal;
+}
+
+static void apps_of_the_previous_page_are_not_shown(void) {
+    char label[64], value[MAX_SPOKEN];
+    view_t v = {.page = M_MEMORY};
+    g_state.apps = demo_apps(BY_CPU, g_state.app, APP_ROWS);
+    g_state.page = M_CPU;
+    CHECK(count(panel_draw(&g_canvas, &v, &g_state, g_region, NULL, NULL, NULL), R_APP) == 0);
+    CHECK(!panel_app(&v, &g_state, g_state.app[0].pid));
+    panel_describe(&(region_t){.kind = R_APP, .index = g_state.app[0].pid}, &v, &g_state, label, value);
+    CHECK(!label[0] && !value[0]);
+}
+
+static void apps_are_known_by_their_process(void) {
+    view_t v = {0};
+    g_state.apps = demo_apps(BY_CPU, g_state.app, APP_ROWS);
+    draw(v);
+    int pid = g_state.app[1].pid;
+    app_t second = g_state.app[1];
+    g_state.app[1] = g_state.app[2];
+    g_state.app[2] = second;
+    CHECK(panel_app(&v, &g_state, pid) == &g_state.app[2]);
+    for (int i = 0, n = draw(v), row = 0; i < n; i++)
+        if (g_region[i].kind == R_APP) CHECK(g_region[i].index == g_state.app[row++].pid);
+}
+
+static const char *said(int n, const char *what) {  // the text with this label
+    static char value[MAX_SPOKEN];
+    char label[64];
+    for (int i = 0; i < n; i++) {
+        panel_describe(&g_region[i], &(view_t){0}, &g_state, label, value);
+        if (g_region[i].kind == R_TEXT && !strcmp(label, what)) return value;
+    }
+    return "missing";
+}
+
+static void what_is_read_out(void) {
+    snapshot_t normal = g_state.snapshot;
+    demo_snapshot(&g_state.snapshot);
+    int n = draw((view_t){.page = M_CPU});
+    CHECK_STR(said(n, "CPU"), "39%, 5.5 of 14 cores busy");
+    CHECK_STR(said(n, "User"), "28%");
+    CHECK_STR(said(n, "4 Efficiency cores"), "45%");
+    n = draw((view_t){.page = M_DISK});
+    CHECK_STR(said(n, "Used"), "776 GB");  // 78% of 995 GB, as the tile says
+    CHECK_STR(said(n, "Can be freed"), "31.4 GB");
+    CHECK_STR(said(n, "Divided into"), "in use 75%, can be freed 3%, free 22%");
+    strlcpy(g_state.snapshot.network, "Caf\u00e9 with a rather long name", sizeof g_state.snapshot.network);
+    n = draw((view_t){.page = M_NETWORK});
+    CHECK_STR(said(n, "Network out"), "84 KB/s");
+    CHECK_STR(said(n, "Connection"), "Caf\u00e9 with a rather long name");
+    CHECK_STR(said(draw((view_t){.page = M_POWER}), "AirPods Pro"), "45%");
+    g_state.snapshot.watts = 0;
+    CHECK_STR(said(draw((view_t){.page = M_POWER}), "Power"), "--, Not available");
+    g_state.snapshot = normal;
+}
+
+static void small_screens_show_fewer_apps(void) {
+    canvas_t whole = g_canvas;
+    int least = APP_ROWS;
+    for (int h = (int)PANEL_HEIGHT; h >= (int)PANEL_MIN_HEIGHT; h--) {
+        g_canvas.h = h * (int)whole.scale;
+        for (int page = 0; page < PAGE_COUNT; page++) {
+            g_state.apps = demo_apps((usage_t)page, g_state.app, APP_ROWS);
+            view_t v = {.page = page};
+            check_page(v);
+            int n = draw(v);
+            if (page == M_CPU) CHECK(count(n, R_APP) <= least && count(n, R_APP) >= least - 1), least = count(n, R_APP);
+            for (int i = 0; i < n; i++) CHECK(g_region[i].kind != R_CHART || g_region[i].h >= 64);
+        }
+    }
+    CHECK(least == 1);
+    g_canvas = whole;
+}
+
+static void days_are_marked_by_the_calendar(void) {
+    static const struct { const char *zone; double now; } at[] = {
+        {"America/New_York", 1773158400},  // 2026-03-10 12:00, two days into summer time
+        {"America/New_York", 1793811600},  // 2026-11-04 12:00, three days into winter time
+        {"Europe/Berlin", 1774864800},     // 2026-03-30 12:00, the day after
+        {"Asia/Kolkata", 1774864800},
+    };
+    char before[64] = "";
+    if (getenv("TZ")) strlcpy(before, getenv("TZ"), sizeof before);
+    for (int k = 0; k < 4; k++) {
+        setenv("TZ", at[k].zone, 1);
+        tzset();
+        time_t now = (time_t)at[k].now;
+        struct tm today, tm;
+        localtime_r(&now, &today);
+        for (int i = 0; i < 8; i++) {
+            time_t t = (time_t)panel_mark(RANGE_WEEK, at[k].now, i);
+            localtime_r(&t, &tm);
+            CHECK(tm.tm_hour == 0 && tm.tm_min == 0 && tm.tm_wday == (today.tm_wday - i + 7) % 7);
+            t = (time_t)panel_mark(RANGE_DAY, at[k].now, i);
+            localtime_r(&t, &tm);
+            CHECK(tm.tm_hour % 6 == 0 && tm.tm_min == 0 && t <= now);
+            t = (time_t)panel_mark(RANGE_HOUR, at[k].now, i);
+            localtime_r(&t, &tm);
+            CHECK(tm.tm_min % 15 == 0 && tm.tm_sec == 0 && t <= now);
+        }
+    }
+    before[0] ? setenv("TZ", before, 1) : unsetenv("TZ");
+    tzset();
+}
+
+// Every upright hairline is one pixel wide at scale 1, wherever it falls.
+static void hairlines_do_not_vanish(void) {
+    canvas_t whole = g_canvas;
+    g_canvas.w = (int)PANEL_WIDTH, g_canvas.h = (int)PANEL_HEIGHT, g_canvas.scale = 1;
+    history_open(NULL);
+    g_state.apps = 0;
+    double then = g_state.unix_now;
+    for (int k = 0; k < 60; k++) {
+        g_state.unix_now = then + k * 60;
+        draw((view_t){.page = M_GPU, .range = RANGE_HOUR});
+        int lines = 0, marks = 0;
+        for (int x = 12; x < 312; x++) lines += g_canvas.px[200 * g_canvas.stride + x] != 0;
+        for (int i = 0; i < 5; i++) {
+            float x = 12 + 300 * (float)(1 - ((floor(g_state.unix_now / 60) + 1) * 60 - panel_mark(RANGE_HOUR, g_state.unix_now, i)) / 3600);
+            marks += x >= 28 && x <= 296;
+        }
+        CHECK(lines == marks && marks >= 3);
+    }
+    g_state.unix_now = then;
+    g_canvas = whole;
+    demo_history();
 }
 
 static void extreme_machines(void) {
@@ -111,11 +247,27 @@ static void extreme_machines(void) {
 }
 
 static void an_app_that_left_is_described_as_nothing(void) {
-    char label[64], value[64];
+    char label[64], value[MAX_SPOKEN];
     view_t v = {0};
+    g_state.page = v.page;
     g_state.apps = 1;
     panel_describe(&(region_t){.kind = R_APP, .index = 4}, &v, &g_state, label, value);
     CHECK(!label[0] && !value[0]);
+    for (int kind = R_NONE; kind <= R_TEXT; kind++) {  // VoiceOver may ask after the panel has closed
+        panel_describe(&(region_t){.kind = (region_kind_t)kind}, &(view_t){.page = -1}, &g_state, label, value);
+        CHECK(!label[0] && !value[0]);
+    }
+}
+
+// One busy second or minute counts in full, though the chart has a slope there.
+static void peaks_are_not_smoothed(void) {
+    history_open(NULL);
+    double now = g_state.now, unix_now = g_state.unix_now;
+    g_state.now = 5000, g_state.unix_now = 1767000000;
+    for (int i = 0; i < 1200; i++, g_state.now++, g_state.unix_now++) history_add(H_GPU, g_state.now, g_state.unix_now, 1, i == 1150 ? 1 : 0.1f);
+    for (int range = 0; range < RANGE_COUNT; range++) CHECK_STR(said(draw((view_t){.page = M_GPU, .range = (range_t)range}), "Peak"), "100%");
+    g_state.now = now, g_state.unix_now = unix_now;
+    demo_history();
 }
 
 static void no_history_yet(void) {
@@ -137,8 +289,15 @@ int main(void) {
     RUN(every_page_in_every_look);
     RUN(pointing_at_anything_works);
     RUN(held_frames_are_complete);
+    RUN(apps_of_the_previous_page_are_not_shown);
+    RUN(apps_are_known_by_their_process);
+    RUN(what_is_read_out);
+    RUN(small_screens_show_fewer_apps);
+    RUN(days_are_marked_by_the_calendar);
+    RUN(hairlines_do_not_vanish);
     RUN(extreme_machines);
     RUN(an_app_that_left_is_described_as_nothing);
+    RUN(peaks_are_not_smoothed);
     RUN(no_history_yet);
     free(g_canvas.px);
     return report();

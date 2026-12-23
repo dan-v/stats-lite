@@ -17,8 +17,14 @@
 - (void)press:(region_t)r;
 @end
 
+static NSString *string_of(const char *s) {  // names can be cut in the middle of a character, or be no text at all
+    return @(s) ?: [[NSString alloc] initWithCString:s encoding:NSISOLatin1StringEncoding];
+}
+
 // ---- Accessibility -------------------------------------------------------------------
-// VoiceOver and friends see every region as a button of its own.
+// VoiceOver and friends see every region as an element of its own.
+static BOOL can_press(region_kind_t kind) { return kind != R_NONE && kind != R_CHART && kind != R_TEXT; }
+
 @interface RegionElement : NSAccessibilityElement
 @property (nonatomic, weak) PanelView *view;
 @property (nonatomic) region_t region;
@@ -26,25 +32,34 @@
 
 @implementation RegionElement
 - (NSString *)describe:(BOOL)value {
-    char label[64], text[64];
+    char label[64], text[MAX_SPOKEN];
     region_t r = self.region;
     const state_t *s = engine_lock();
     panel_describe(&r, self.view.state, s, label, text);
     engine_unlock();
-    return [@(value ? text : label) stringByReplacingOccurrencesOfString:@CH_DEGREE withString:@"°"];
+    NSString *said = string_of(value ? text : label);
+    if (r.kind == R_TEXT) said = value ? [NSString stringWithFormat:@"%@, %@", string_of(label), string_of(text)] : nil;  // of a text only the value is read out
+    return [said stringByReplacingOccurrencesOfString:@CH_DEGREE withString:@"°"];
 }
-- (NSAccessibilityRole)accessibilityRole { return self.region.kind == R_CHART ? NSAccessibilityImageRole : NSAccessibilityButtonRole; }
+- (NSAccessibilityRole)accessibilityRole {
+    region_kind_t kind = self.region.kind;
+    return kind == R_CHART ? NSAccessibilityImageRole : kind == R_TEXT ? NSAccessibilityStaticTextRole : NSAccessibilityButtonRole;
+}
 - (NSString *)accessibilityLabel { return [self describe:NO]; }
 - (id)accessibilityValue { return [self describe:YES]; }
 - (BOOL)isAccessibilitySelected {
     region_t r = self.region;
     return (r.kind == R_TILE && r.index == self.view.state->page) || (r.kind == R_RANGE && r.index == (int)self.view.state->range);
 }
+- (BOOL)isAccessibilityFocused {
+    return self.view.state->focus == self.region.kind && self.view.state->focus_index == self.region.index;
+}
 - (NSRect)accessibilityFrame {
     region_t r = self.region;
     return [self.view.window convertRectToScreen:[self.view convertRect:NSMakeRect(r.x, r.y, r.w, r.h) toView:nil]];
 }
 - (BOOL)accessibilityPerformPress {
+    if (!can_press(self.region.kind) || self.view.state->page < 0) return NO;
     [(PanelWindow *)self.view.window press:self.region];
     return YES;
 }
@@ -59,6 +74,8 @@
     panel_held_t _held[FRAMES];  // what each frame of the sheet shows
     region_t _region[MAX_REGIONS];
     int _regions;
+    region_t _pressed;  // waits for the mouse button to come up
+    NSPoint _mouse;
     NSMutableDictionary<NSNumber *, RegionElement *> *_elements;
 }
 
@@ -79,14 +96,20 @@
     if (self.state->page < 0) return;
     CGFloat scale = self.window.backingScaleFactor;
     self.state->look = look_of_view(self);
-    if (sheet_resize(&_sheet, PANEL_WIDTH, PANEL_HEIGHT, (float)scale, FRAMES)) {
+    if (sheet_resize(&_sheet, PANEL_WIDTH, (float)self.bounds.size.height, (float)scale, FRAMES)) {
         memset(_held, 0, sizeof _held);
         self.layer.contents = (__bridge id)_sheet.surface;
     }
     canvas_t c = sheet_begin(&_sheet);
     if (!c.px) return;
     canvas_t shown = sheet_shown(&_sheet, &c);
-    _regions = panel_draw(&c, self.state, engine_lock(), _region, &_held[(_sheet.front + 1) % FRAMES], &shown, &_held[_sheet.front]);
+    panel_held_t *held = &_held[(_sheet.front + 1) % FRAMES], *shown_held = &_held[_sheet.front];
+    const state_t *s = engine_lock();
+    _regions = panel_draw(&c, self.state, s, _region, held, &shown, shown_held);
+    if (self.state->hover == R_APP) {  // another app may have moved under the mouse
+        const region_t *r = panel_hit(_region, _regions, (float)_mouse.x, (float)_mouse.y);
+        if ([self setHover:r x:0]) _regions = panel_draw(&c, self.state, s, _region, held, &shown, shown_held);
+    }
     engine_unlock();
     sheet_end(&_sheet);
     self.layer.contentsScale = scale;
@@ -97,56 +120,79 @@
     self.layer.contents = nil;
     sheet_free(&_sheet);
     _regions = 0;
+    _pressed = (region_t){0};
     _elements = nil;
 }
 
 // ---- Mouse and keyboard --------------------------------------------------------------
-- (void)hover:(const region_t *)r x:(float)x {
+- (BOOL)setHover:(const region_t *)r x:(float)x {  // YES: it changed
     view_t *v = self.state;
     region_kind_t kind = r ? r->kind : R_NONE;
     int index = r ? r->index : 0;
-    if (kind == v->hover && index == v->hover_index && (kind != R_CHART || x == v->hover_x)) return;
+    if (kind == v->hover && index == v->hover_index && (kind != R_CHART || x == v->hover_x)) return NO;
     v->hover = kind;
     v->hover_index = index;
     v->hover_x = x;
-    self.needsDisplay = YES;
+    return YES;
+}
+
+- (const region_t *)regionAt:(NSEvent *)e {
+    _mouse = [self convertPoint:e.locationInWindow fromView:nil];
+    return panel_hit(_region, _regions, (float)_mouse.x, (float)_mouse.y);
 }
 
 - (void)mouseMoved:(NSEvent *)e {
-    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    const region_t *r = panel_hit(_region, _regions, (float)p.x, (float)p.y);
-    [self hover:r x:r ? (float)p.x - r->x : 0];
+    const region_t *r = [self regionAt:e];
+    if ([self setHover:r x:r ? (float)_mouse.x - r->x : 0]) self.needsDisplay = YES;
 }
 - (void)mouseEntered:(NSEvent *)e { [self mouseMoved:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
-- (void)mouseExited:(NSEvent *)e { [self hover:NULL x:0]; }
+- (void)mouseExited:(NSEvent *)e { if ([self setHover:NULL x:0]) self.needsDisplay = YES; }
+// Tiles and apps answer at once; the rest are buttons, which let go of outside do nothing.
 - (void)mouseDown:(NSEvent *)e {
-    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    const region_t *r = panel_hit(_region, _regions, (float)p.x, (float)p.y);
-    if (r) [(PanelWindow *)self.window press:*r];
+    const region_t *r = [self regionAt:e];
+    _pressed = r ? *r : (region_t){0};
+    if (self.state->focus) {  // the keyboard's ring has served its purpose
+        self.state->focus = R_NONE;
+        self.needsDisplay = YES;
+    }
+    if (_pressed.kind == R_TILE || _pressed.kind == R_APP) [(PanelWindow *)self.window press:_pressed];
+}
+- (void)mouseUp:(NSEvent *)e {
+    const region_t *r = [self regionAt:e];
+    region_t pressed = _pressed;
+    _pressed = (region_t){0};
+    if (!r || r->kind != pressed.kind || r->index != pressed.index || r->kind == R_TILE || r->kind == R_APP) return;
+    [(PanelWindow *)self.window press:pressed];
 }
 - (void)rightMouseDown:(NSEvent *)e {
-    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    const region_t *r = panel_hit(_region, _regions, (float)p.x, (float)p.y);
+    const region_t *r = [self regionAt:e];
     if (r && r->kind == R_APP) [(PanelWindow *)self.window press:*r];
 }
 
-- (void)moveFocus:(int)step appsOnly:(BOOL)apps {
-    int at = -1;
+- (int)focusedRegion {  // -1: none
     for (int i = 0; i < _regions; i++)
-        if (_region[i].kind == self.state->hover && _region[i].index == self.state->hover_index) at = i;
+        if (_region[i].kind == self.state->focus && _region[i].index == self.state->focus_index) return i;
+    return -1;
+}
+
+- (void)moveFocus:(int)step appsOnly:(BOOL)apps {
+    int at = [self focusedRegion];
     if (at < 0 && step < 0) at = 0;
     for (int i = 0; i < _regions; i++) {
         at = (at + step + _regions) % _regions;
-        if (apps ? _region[at].kind != R_APP : _region[at].kind == R_CHART) continue;
-        [self hover:&_region[at] x:0];
+        if (apps ? _region[at].kind != R_APP : !can_press(_region[at].kind)) continue;
+        self.state->focus = _region[at].kind;
+        self.state->focus_index = _region[at].index;
+        self.needsDisplay = YES;
+        NSAccessibilityPostNotification([self elementOf:&_region[at]], NSAccessibilityFocusedUIElementChangedNotification);
         return;
     }
 }
 
 - (void)keyDown:(NSEvent *)e {
     PanelWindow *window = (PanelWindow *)self.window;
-    int page = self.state->page;
+    int page = self.state->page, focus;
     switch (e.charactersIgnoringModifiers.length ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0) {
     case 27: [window dismiss]; break;
     case NSLeftArrowFunctionKey: [window press:(region_t){.kind = R_TILE, .index = (page + PAGE_COUNT - 1) % PAGE_COUNT}]; break;
@@ -156,32 +202,36 @@
     case NSBackTabCharacter: [self moveFocus:-1 appsOnly:NO]; break;
     case NSTabCharacter: [self moveFocus:1 appsOnly:NO]; break;
     case NSCarriageReturnCharacter: case NSEnterCharacter: case ' ':
-        for (int i = 0; i < _regions; i++) {
-            if (_region[i].kind != self.state->hover || _region[i].index != self.state->hover_index) continue;
-            [window press:_region[i]];
-            break;
-        }
+        if ((focus = [self focusedRegion]) >= 0) [window press:_region[focus]];
         break;
     default: [super keyDown:e];
     }
 }
 
 // ---- Accessibility -------------------------------------------------------------------
-- (NSArray *)accessibilityChildren {  // the same element for the same region every time, or VoiceOver loses its place
-    NSMutableArray *children = [NSMutableArray array];
+- (RegionElement *)elementOf:(const region_t *)r {  // the same for the same region every time, or VoiceOver loses its place
+    NSNumber *key = @(((int64_t)r->kind << 32) + r->index);
     if (!_elements) _elements = [NSMutableDictionary dictionary];
-    for (int i = 0; i < _regions; i++) {
-        NSNumber *key = @((int)_region[i].kind * 100 + _region[i].index);
-        RegionElement *e = _elements[key];
-        if (!e) {
-            e = _elements[key] = [RegionElement new];
-            e.view = self;
-            e.accessibilityParent = self;
-        }
-        e.region = _region[i];
-        [children addObject:e];
+    RegionElement *e = _elements[key];
+    if (!e) {
+        e = _elements[key] = [RegionElement new];
+        e.view = self;
+        e.accessibilityParent = self;
     }
+    e.region = *r;
+    return e;
+}
+
+- (NSArray *)accessibilityChildren {
+    NSMutableArray *children = [NSMutableArray array];
+    if (_elements.count > 4 * MAX_REGIONS) _elements = nil;  // mostly apps that are gone
+    for (int i = 0; i < _regions; i++) [children addObject:[self elementOf:&_region[i]]];
     return children;
+}
+
+- (id)accessibilityFocusedUIElement {
+    int focus = [self focusedRegion];
+    return focus < 0 ? self : [self elementOf:&_region[focus]];
 }
 @end
 
@@ -236,6 +286,7 @@ static void quit(pid_t pid, const char *name, BOOL force) {
 
     _view = [[PanelView alloc] initWithFrame:frame];
     _view.wantsLayer = YES;
+    _view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _view.state = &_state;
     self.contentView = background(_view);
     return self;
@@ -280,10 +331,20 @@ static NSView *background(NSView *content) {
     }];
 }
 
-- (void)place {  // under the item, inside the screen
-    NSRect item = _anchor.window.frame, screen = _anchor.window.screen.visibleFrame;
+- (void)place {  // under the item, inside the screen; over the Dock rather than without apps
+    NSRect item = _anchor.window.frame;
+    NSScreen *on = _anchor.window.screen;
+    if (!on) {  // the item is hidden: in the corner where it would be
+        for (NSScreen *s in NSScreen.screens)
+            if (NSMouseInRect(NSEvent.mouseLocation, s.frame, NO)) on = s;
+        on = on ?: NSScreen.mainScreen;
+        item = NSMakeRect(NSMaxX(on.visibleFrame), NSMaxY(on.visibleFrame), 0, 0);
+    }
+    NSRect screen = on.visibleFrame;
+    CGFloat top = MIN(NSMinY(item), NSMaxY(screen)) - 4, room = floor(top - NSMinY(on.frame) - 6);
+    CGFloat height = MIN(MAX(room, PANEL_MIN_HEIGHT), PANEL_HEIGHT);
     CGFloat x = MIN(MAX(NSMidX(item) - PANEL_WIDTH / 2, NSMinX(screen) + 6), NSMaxX(screen) - PANEL_WIDTH - 6);
-    [self setFrame:NSMakeRect(round(x), NSMinY(item) - PANEL_HEIGHT - 4, PANEL_WIDTH, PANEL_HEIGHT) display:NO];
+    [self setFrame:NSMakeRect(round(x), top - height, PANEL_WIDTH, height) display:NO];
 }
 
 - (void)dismiss {
@@ -312,11 +373,11 @@ static NSView *background(NSView *content) {
 
 - (void)openMenu:(region_t)r {
     app_t app = {0};
-    const state_t *s = engine_lock();
-    if (r.index < s->apps) app = s->app[r.index];
+    const app_t *found = panel_app(&_state, engine_lock(), r.index);
+    if (found) app = *found;
     engine_unlock();
-    NSString *name = @(app.name), *path = app.pid > 0 ? path_of(app.pid) : nil;
-    if (!path) return;
+    if (!found) return;
+    NSString *name = string_of(app.name), *path = app.pid > 0 ? path_of(app.pid) : nil;
     NSMenu *menu = [NSMenu new];
     menu.autoenablesItems = NO;
     [menu addItemWithTitle:[NSString stringWithFormat:@"%@, process %d", name, app.pid] action:nil keyEquivalent:@""].enabled = NO;
@@ -324,17 +385,17 @@ static NSView *background(NSView *content) {
         [menu addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""];
         [menu addItemWithTitle:[@"Force Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""].tag = 1;
     }
-    [menu addItemWithTitle:@"Show in Finder" action:@selector(showInFinder:) keyEquivalent:@""];
+    if (path) [menu addItemWithTitle:@"Show in Finder" action:@selector(showInFinder:) keyEquivalent:@""];
     for (NSMenuItem *item in menu.itemArray) {
         item.target = self;
-        item.representedObject = @[@(app.pid), name, path];
+        item.representedObject = path ? @[@(app.pid), [NSData dataWithBytes:app.name length:sizeof app.name], path] : nil;
     }
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(r.x + 6, r.y + r.h) inView:_view];
 }
 
 - (void)quitApp:(NSMenuItem *)item {
     NSArray *app = item.representedObject;
-    quit([app[0] intValue], [app[1] UTF8String], item.tag == 1);
+    quit([app[0] intValue], [app[1] bytes], item.tag == 1);
 }
 
 - (void)showInFinder:(NSMenuItem *)item {
