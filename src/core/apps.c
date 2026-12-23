@@ -131,25 +131,36 @@ static void update_list(double now) {
     g_listed = now;
 }
 
+static int is_interesting(const process_t *p) {  // for this page, so it is read every time
+    if (g_by == BY_MEMORY) return p->shown;
+    return p->cores >= ACTIVE || (g_by == BY_DISK && p->in + p->out > 0);
+}
+
+// Reads who was not read yet, those that were busy lately first, until no more than `normal`
+// is missing. Returns what is.
+static float search(double now, float gap, float normal) {
+    for (int everybody = 0; everybody < 2; everybody++)
+        for (process_t *p = g_process; p < g_process + g_count && gap > normal; p++) {
+            if (p->t >= now || !(everybody || is_recent(p, now))) continue;
+            float cores = read_process(p, now);
+            if (cores >= NOTICED) gap -= cores;  // many small ones since long ago explain nothing
+        }
+    return gap;
+}
+
 static void look(double now, float busy) {
     int memory = g_by == BY_MEMORY;
     if (now - g_looked > STALE) g_looks = 0;
     int all = g_looks++ < (memory ? 1 : 2);  // first take stock, then see who does what
     float gap = busy;
     for (process_t *p = g_process; p < g_process + g_count; p++)
-        if (all || p->kind == UNKNOWN || (memory ? p->shown : p->cores >= ACTIVE || (g_by == BY_DISK && p->in + p->out > 0)) || has_turn(p))
-            gap -= read_process(p, now);
+        if (all || p->kind == UNKNOWN || is_interesting(p) || has_turn(p)) gap -= read_process(p, now);
     g_round++;
     float more = MAX(UNEXPLAINED, busy * UNEXPLAINED_PART), limit = g_gap + more, normal = g_gap + more / 2;
     if (all) g_asked = 0, g_gap = MAX(gap, 0);
     else if (!memory && gap <= limit) g_asked = 0, g_gap = MAX(g_gap + 0.2f * (gap - g_gap), 0);
     else if (!memory) {
-        for (int everybody = 0; everybody < 2; everybody++)
-            for (process_t *p = g_process; p < g_process + g_count && gap > normal; p++) {
-                if (p->t >= now || !(everybody || is_recent(p, now))) continue;
-                float cores = read_process(p, now);
-                if (cores >= NOTICED) gap -= cores;  // many small ones since long ago explain nothing
-            }
+        gap = search(now, gap, normal);
         // Nobody can tell. It may have been short-lived ones, with somebody else going on from
         // here, so ask once more, and then not again before more is missing.
         if (gap <= normal) g_asked = 0;
@@ -228,14 +239,7 @@ static int rank(app_t *out, int max) {
     return n;
 }
 
-int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max) {
-    if (by != BY_GPU) gpu_clients_close();
-    if (by != BY_NETWORK) net_clients_close();
-    if ((int)by != g_by) g_looks = 0;  // not everybody's rates are up to date, and energy is only read for its page
-    g_by = (int)by;
-    update_list(now);
-    if (by != BY_GPU && by != BY_NETWORK) look(now, busy);
-    clear_groups();
+static void add_everybody(usage_t by, double now, float gpu) {
     process_t *p;
     if (by == BY_GPU) {
         gpu_client_t c[MAX_CLIENTS];
@@ -252,8 +256,19 @@ int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max)
             if (value + second > 0) add(p, value, second);
         }
     }
+}
+
+int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max) {
+    if (by != BY_GPU) gpu_clients_close();
+    if (by != BY_NETWORK) net_clients_close();
+    if ((int)by != g_by) g_looks = 0;  // not everybody's rates are up to date, and energy is only read for its page
+    g_by = (int)by;
+    update_list(now);
+    if (by != BY_GPU && by != BY_NETWORK) look(now, busy);
+    clear_groups();
+    add_everybody(by, now, gpu);
     int n = rank(out, max);
-    for (p = g_process; by == BY_MEMORY && n && p < g_process + g_count; p++)
+    for (process_t *p = g_process; by == BY_MEMORY && n && p < g_process + g_count; p++)
         p->shown = p->name >= 0 && p->name < g_group_capacity && g_group[p->name].value >= out[n - 1].value;
     return n;
 }
