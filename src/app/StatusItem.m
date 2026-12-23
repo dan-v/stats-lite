@@ -1,0 +1,145 @@
+#import "StatusItem.h"
+
+#import <QuartzCore/QuartzCore.h>
+#include <os/lock.h>
+
+#include "Look.h"
+#include "engine.h"
+#include "format.h"
+#include "strip.h"
+
+// The tiles are one layer on top of the button. It shows a frame of an IOSurface that the
+// engine's thread draws into; the main thread is not involved in an update.
+@interface TilesView : NSView
+@property (nonatomic, weak) StatusItem *item;
+@end
+
+@interface StatusItem () <NSViewToolTipOwner>
+- (void)appearanceChanged;
+@end
+
+@implementation TilesView
+- (NSView *)hitTest:(NSPoint)p { return nil; }  // clicks belong to the button
+- (void)viewDidChangeEffectiveAppearance { [self.item appearanceChanged]; }
+- (void)viewDidChangeBackingProperties { [self.item appearanceChanged]; }
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSAccessibilityRole)accessibilityRole { return NSAccessibilityStaticTextRole; }
+- (id)accessibilityValue {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    const state_t *s = engine_lock();
+    for (int i = 0; i < s->config.tiles; i++) {
+        metric_t m = s->config.tile[i].metric;
+        char value[FMT_CAP], sentence[96];
+        metric_value(m, &s->snapshot, &s->config, value);
+        metric_sentence(m, &s->snapshot, sentence, sizeof sentence);
+        [parts addObject:[NSString stringWithFormat:@"%s %s, %s", metric_name(m), value, sentence]];
+    }
+    engine_unlock();
+    return [[parts componentsJoinedByString:@"; "] stringByReplacingOccurrencesOfString:@CH_DEGREE withString:@"°"];
+}
+@end
+
+@implementation StatusItem {
+    NSStatusItem *_item;
+    TilesView *_view;
+    CALayer *_layer;
+    os_unfair_lock _lock;  // guards what follows; taken before the engine's lock
+    sheet_t _sheet;
+    strip_layout_t _layout;
+    int _look;
+}
+
+- (instancetype)init {
+    self = [super init];
+    _lock = OS_UNFAIR_LOCK_INIT;
+    _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    _item.autosaveName = @"StatsLite";
+    NSStatusBarButton *button = _item.button;
+    button.target = self;
+    button.action = @selector(clicked:);
+    [button sendActionOn:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown];
+
+    _view = [[TilesView alloc] initWithFrame:button.bounds];
+    _view.item = self;
+    _view.wantsLayer = YES;
+    _view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _layer = [CALayer layer];
+    [_view.layer addSublayer:_layer];
+    [button addSubview:_view];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:button.window];
+    [self rebuild];
+    return self;
+}
+
+- (NSStatusBarButton *)button { return _item.button; }
+- (BOOL)visible { return (_item.button.window.occlusionState & NSWindowOcclusionStateVisible) != 0; }
+- (void)occlusionChanged:(NSNotification *)n { [self.delegate statusItemVisibilityChanged:self]; }
+
+// AppKit may call this while it is committing a transaction, which is no time to wait for
+// the engine's thread: that may be waiting to commit one itself.
+- (void)appearanceChanged {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self rebuild]; });
+}
+
+- (void)rebuild {
+    if (!_layer) return;
+    CGFloat scale = _item.button.window.backingScaleFactor ?: 2, height = NSHeight(_item.button.bounds);
+    os_unfair_lock_lock(&_lock);
+    _look = look_of_view(_view);
+    const state_t *s = engine_lock();
+    strip_layout(&s->config, &s->snapshot, &_layout);
+    strip_reset(&_sheet, &_layout, (float)scale);
+    strip_draw(&_sheet, &_layout, &s->config, &s->snapshot, s->now, _look);
+    engine_unlock();
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _item.length = _layout.width;
+    _layer.contentsScale = scale;
+    _layer.frame = CGRectMake(0, round((height - STRIP_HEIGHT) / 2 * scale) / scale, _layout.width, STRIP_HEIGHT);
+    _layer.contents = (__bridge id)_sheet.surface;
+    _layer.contentsRect = sheet_front(&_sheet);
+    [CATransaction commit];
+    os_unfair_lock_unlock(&_lock);
+    [_item.button removeAllToolTips];
+    [_item.button addToolTipRect:NSMakeRect(0, 0, _layout.width, height) owner:self userData:NULL];
+}
+
+- (void)draw {
+    strip_layout_t layout;
+    os_unfair_lock_lock(&_lock);
+    const state_t *s = engine_lock();
+    strip_layout(&s->config, &s->snapshot, &layout);
+    BOOL same = !memcmp(&layout, &_layout, sizeof layout);  // a battery may have turned up
+    BOOL changed = same && strip_draw(&_sheet, &_layout, &s->config, &s->snapshot, s->now, _look);
+    engine_unlock();
+    if (changed) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        _layer.contentsRect = sheet_front(&_sheet);
+        [CATransaction commit];
+    }
+    os_unfair_lock_unlock(&_lock);
+    if (!same) dispatch_async(dispatch_get_main_queue(), ^{ [self rebuild]; });
+}
+
+- (int)metricAt:(NSPoint)p { return strip_hit(&_layout, (float)p.x); }
+
+- (void)clicked:(id)sender {
+    NSEvent *e = NSApp.currentEvent;
+    NSStatusBarButton *button = _item.button;
+    if (e.type == NSEventTypeRightMouseDown || e.modifierFlags & NSEventModifierFlagControl) {
+        [[self.delegate menuForStatusItem:self] popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(button.bounds) + 4) inView:button];
+        return;
+    }
+    [self.delegate statusItem:self clickedMetric:[self metricAt:[button convertPoint:e.locationInWindow fromView:nil]]];
+}
+
+- (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)p userData:(void *)data {
+    metric_t m = (metric_t)[self metricAt:p];
+    char sentence[96];
+    const state_t *s = engine_lock();
+    metric_sentence(m, &s->snapshot, sentence, sizeof sentence);
+    engine_unlock();
+    return [NSString stringWithFormat:@"%s: %s", metric_name(m), sentence];
+}
+@end
