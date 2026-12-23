@@ -444,6 +444,42 @@ static void a_disk_at_the_limit_is_asked_once(void) {  // the estimate is expens
     run(120);
 }
 
+static void traffic_after_a_sleep_counts_in_full(void) {
+    reset(0);
+    show_tiles("cpu:both");  // so the network is read every 30 s
+    g_mac.net_in = 0;
+    run(70);
+    g_now = ceil(g_now / 60) * 60 + 8 * 3600;
+    g_silent = SOURCE(SRC_CPU) | SOURCE(SRC_NETWORK) | SOURCE(SRC_DISK);  // the first one after a pause only takes stock
+    run(1);
+    g_silent = 0;
+    double woke = g_now;
+    g_mac.net_in = 1e6f;
+    run(90);
+    double total = history_total(H_NET_IN, UNIX + woke - 60, UNIX + g_now);
+    CHECK(total > 88e6 && total < 92e6);
+    g_mac.net_in = 0;
+    run(1);
+}
+
+static void a_new_network_does_not_count_twice(void) {
+    reset(0);
+    show_tiles("cpu:both");
+    g_mac.net_in = 0;
+    run(70);
+    g_now = ceil(g_now / 30) * 30 - 1;
+    g_silent = SOURCE(SRC_NETWORK);  // another interface: its counters start over
+    run(2);
+    g_silent = 0;
+    double from = g_now;
+    g_mac.net_in = 1e6f;
+    run(30);
+    double total = history_total(H_NET_IN, UNIX + from - 60, UNIX + g_now);
+    CHECK(total > 25e6 && total < 33e6);
+    g_mac.net_in = 0;
+    run(1);
+}
+
 int main(void) {
     g_mac = (snapshot_t){.cores = 10, .cpu = 0.02f, .has_gpu = 1, .mem_total = 100, .mem_used = 50, .mem_pressure = 1, .disk_total = 100, .disk_free = 50,
                          .has_battery = 1, .battery = 0.8f, .plugged_in = 1, .battery_minutes = -1};
@@ -471,6 +507,8 @@ int main(void) {
     RUN(an_alert_switched_on_late_still_comes);
     RUN(a_disk_at_the_limit_is_asked_once);
     RUN(the_ranking_is_given_the_average_load);
+    RUN(traffic_after_a_sleep_counts_in_full);
+    RUN(a_new_network_does_not_count_twice);
     engine_close();
     return report();
 }

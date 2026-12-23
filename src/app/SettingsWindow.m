@@ -279,7 +279,8 @@ static void say(NSTextField *note, NSString *text) {
 - (void)alertChanged:(NSButton *)b {
     _config.alerts ^= 1u << b.tag;
     [self apply];
-    if (!_config.alerts) { say(_alertNote, nil); return; }
+    if (!_config.alerts) say(_alertNote, nil);
+    if (b.state != NSControlStateValueOn) return;  // nothing to ask for
     __weak SettingsWindow *weak = self;
     [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound completionHandler:^(BOOL granted, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{

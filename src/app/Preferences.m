@@ -50,10 +50,10 @@ NSString *login_item_set(BOOL enabled) {
     // A downloaded app that was never moved runs from a random, temporary folder.
     if (enabled && [NSBundle.mainBundle.bundlePath containsString:@"/AppTranslocation/"])
         return @"macOS runs Stats Lite from a temporary place because it is still where it was downloaded. Quit it, move it to the Applications folder, and open it from there.";
-    if (enabled ? [service registerAndReturnError:&error] : [service unregisterAndReturnError:&error]) return nil;
-    if (service.status == SMAppServiceStatusRequiresApproval) {
+    BOOL done = enabled ? [service registerAndReturnError:&error] : [service unregisterAndReturnError:&error];
+    if (enabled && service.status == SMAppServiceStatusRequiresApproval) {  // even where registering went well
         [SMAppService openSystemSettingsLoginItems];
         return @"Allow Stats Lite under Login Items in System Settings, which is open now.";
     }
-    return error.localizedDescription;
+    return done ? nil : error.localizedDescription;
 }

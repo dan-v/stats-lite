@@ -32,4 +32,5 @@ int process_name(pid_t pid, char *out, size_t cap);
 // The part of the above that only looks at the path, for tests.
 typedef enum { PATH_COMMAND, PATH_SERVICE, PATH_APP_HELPER, PATH_APP } path_kind_t;
 path_kind_t name_from_path(const char *path, char *out, size_t cap);
+size_t app_in_path(const char *path);  // up to the end of the outermost ".app", 0: not inside an app
 int looks_like_version(const char *name);  // "2.1.357", "v18.2": says nothing about the program

@@ -263,30 +263,50 @@ static BOOL is_choice(region_kind_t kind) { return kind == R_TILE || kind == R_R
 @end
 
 // ---- What can be done about an app ---------------------------------------------------
+// The app behind a row, whose process may be one of its helpers. Rows go by the outermost
+// app on disk, so that is the one to look for. If it does not run (the Simulator lives inside
+// Xcode and does without it), the process is an app itself, or nil: a program without one.
+static NSRunningApplication *app_of(pid_t pid) {
+    NSRunningApplication *itself = [NSRunningApplication runningApplicationWithProcessIdentifier:pid], *found = nil;
+    char path[PROC_PIDPATHINFO_MAXSIZE], name[APP_NAME];
+    size_t n = proc_pidpath(pid, path, sizeof path) > 0 ? app_in_path(path) : 0;
+    if (!n) return itself;
+    NSString *bundle = [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:n];
+    if ([itself.bundleURL.path isEqualToString:bundle]) return itself;
+    pid_t owner = process_responsible(pid);
+    BOOL helper = name_from_path(path, name, sizeof name) == PATH_APP_HELPER;
+    for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+        if (![app.bundleURL.path isEqualToString:bundle]) continue;
+        if (app.processIdentifier == owner) return app;  // of several copies the right one
+        if (helper && !found) found = app;
+    }
+    return found ?: itself;
+}
+
 static NSString *path_of(pid_t pid) {
-    NSURL *bundle = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleURL;
     char path[PROC_PIDPATHINFO_MAXSIZE];
-    return bundle.path ?: proc_pidpath(pid, path, sizeof path) > 0 ? @(path) : nil;
+    return proc_pidpath(pid, path, sizeof path) > 0 ? [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)] : nil;
+}
+
+static BOOL still_is(pid_t pid, const char *name) {  // or the number belongs to another process by now
+    char now[APP_NAME];
+    process_name(pid, now, sizeof now);
+    return !strcmp(now, name);
 }
 
 // Quitting loginwindow would log the user out, and other parts of macOS come right back or
 // take something down with them. What the user started, and nothing else, can be quit here.
-static BOOL may_quit(const app_t *a, NSString *path) {
-    if (!a->own || a->pid <= 1 || !path) return NO;
-    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:a->pid];
-    if (app.activationPolicy == NSApplicationActivationPolicyRegular && app) return YES;
+static BOOL may_quit(const app_t *a, NSRunningApplication *app, NSString *path) {
+    if (!a->own || a->pid <= 1 || !path || !still_is(a->pid, a->name)) return NO;
+    if (app && app.activationPolicy == NSApplicationActivationPolicyRegular) return YES;
     for (NSString *system in @[@"/System/", @"/usr/libexec/", @"/usr/sbin/", @"/sbin/"])
         if ([path hasPrefix:system]) return NO;
     return YES;
 }
 
-static void quit(pid_t pid, const char *name, BOOL force) {
-    char now[APP_NAME];
-    process_name(pid, now, sizeof now);
-    if (strcmp(now, name)) return;  // gone, and the number belongs to another process by now
-    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
-    if (app) force ? [app forceTerminate] : [app terminate];
-    else kill(pid, force ? SIGKILL : SIGTERM);
+static void quit(NSRunningApplication *app, pid_t pid, const char *name, BOOL force) {
+    if (app) force ? [app forceTerminate] : [app terminate];  // does nothing once it is gone
+    else if (still_is(pid, name)) kill(pid, force ? SIGKILL : SIGTERM);
 }
 
 // ---- The window ----------------------------------------------------------------------
@@ -404,25 +424,28 @@ static NSView *background(NSView *content) {
     if (found) app = *found;
     engine_unlock();
     if (!found) return;
-    NSString *name = string_of(app.name), *path = app.pid > 0 ? path_of(app.pid) : nil;
+    NSRunningApplication *running = app.pid > 0 ? app_of(app.pid) : nil;
+    NSString *path = running.bundleURL.path ?: app.pid > 0 ? path_of(app.pid) : nil;
+    NSString *name = running.localizedName ?: string_of(app.name);  // what will be quit, whatever the row says
+    pid_t pid = running ? running.processIdentifier : app.pid;
     NSMenu *menu = [NSMenu new];
     menu.autoenablesItems = NO;
-    [menu addItemWithTitle:[NSString stringWithFormat:@"%@, process %d", name, app.pid] action:nil keyEquivalent:@""].enabled = NO;
-    if (may_quit(&app, path)) {
+    [menu addItemWithTitle:[NSString stringWithFormat:@"%@, process %d", name, pid] action:nil keyEquivalent:@""].enabled = NO;
+    if (may_quit(&app, running, path)) {
         [menu addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""];
         [menu addItemWithTitle:[@"Force Quit " stringByAppendingString:name] action:@selector(quitApp:) keyEquivalent:@""].tag = 1;
     }
     if (path) [menu addItemWithTitle:@"Show in Finder" action:@selector(showInFinder:) keyEquivalent:@""];
     for (NSMenuItem *item in menu.itemArray) {
         item.target = self;
-        item.representedObject = path ? @[@(app.pid), [NSData dataWithBytes:app.name length:sizeof app.name], path] : nil;
+        item.representedObject = path ? @[@(app.pid), [NSData dataWithBytes:app.name length:sizeof app.name], path, running ?: (id)NSNull.null] : nil;
     }
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(r.x + 6, r.y + r.h) inView:_view];
 }
 
 - (void)quitApp:(NSMenuItem *)item {
     NSArray *app = item.representedObject;
-    quit([app[0] intValue], [app[1] bytes], item.tag == 1);
+    quit(app[3] == NSNull.null ? nil : app[3], [app[0] intValue], [app[1] bytes], item.tag == 1);
 }
 
 - (void)showInFinder:(NSMenuItem *)item {

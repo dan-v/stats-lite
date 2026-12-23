@@ -24,6 +24,19 @@ static void names_from_paths(void) {
     }
 }
 
+static void the_outermost_app_is_the_one(void) {
+    static const struct { const char *path, *app; } c[] = {
+        {"/Applications/Safari.app/Contents/MacOS/Safari", "/Applications/Safari.app"},
+        {"/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app/Contents/MacOS/Simulator", "/Applications/Xcode.app"},
+        {"/Applications/My.apple.app/Contents/MacOS/x", "/Applications/My.apple.app"},
+        {"/usr/bin/true", ""}, {"/tmp/x.app", ""}, {"", ""},
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        size_t n = app_in_path(c[i].path);
+        CHECK(n == strlen(c[i].app) && !strncmp(c[i].path, c[i].app, n));
+    }
+}
+
 static void characters_are_not_cut_in_two(void) {
     char name[8];
     name_from_path("/Applications/\xc3\xbc\xc3\xbc\xc3\xbc\xc3\xbc.app/Contents/MacOS/x", name, sizeof name);
@@ -56,6 +69,7 @@ static void this_process(void) {
 
 int main(void) {
     RUN(names_from_paths);
+    RUN(the_outermost_app_is_the_one);
     RUN(characters_are_not_cut_in_two);
     RUN(versions);
     RUN(this_process);

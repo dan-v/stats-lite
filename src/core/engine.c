@@ -16,6 +16,7 @@
 #include <time.h>
 
 #define LONG_GAP 150         // seconds between two steps: the Mac has slept
+#define SOONEST 0.2          // seconds between two readings of a rate, see sampler.c
 #define APPS_PERIOD 2       // seconds
 #define GPU_IDLE 0.03f
 #define CPU_JUMP 0.05f      // the GPU may have work as well
@@ -148,6 +149,15 @@ static void record(unsigned done, double now, double unix_now) {
     }
 }
 
+// Without a value, the next one covers this time too: a reading right after another was put
+// off. But after a long pause, or where another network's counters begin, the rates only took
+// stock, and the next one covers no more than the time from here.
+static int starts_over(source_t source, double now) {
+    double span = now - g_read[source];
+    if (source == SRC_CPU) return !g_read[source] || span > LONG_GAP;
+    return (source == SRC_NETWORK || source == SRC_DISK) && span >= SOONEST;
+}
+
 static int note_cpu(double now, double unix_now) {
     double span = g_read[SRC_CPU] > 0 ? now - g_read[SRC_CPU] : 1;
     g_load += g_latest.cpu * g_latest.cores * span;
@@ -274,7 +284,7 @@ double engine_step(double now, double unix_now) {
     }
     os_unfair_lock_unlock(&g_lock);
     for (int i = 0; i < SRC_COUNT; i++)
-        if (done & SOURCE(i)) g_read[i] = now;  // without a value, the next one covers this time too
+        if (done & SOURCE(i) || (due & SOURCE(i) && starts_over((source_t)i, now))) g_read[i] = now;
 
     if (look) attribute(now, unix_now);
     if (g_page < 0) g_culprit.asking ? apps_pause() : apps_close();

@@ -74,10 +74,15 @@ int looks_like_version(const char *s) {
     return *s >= '0' && *s <= '9' && strspn(s, "0123456789.-_") == strlen(s);
 }
 
-path_kind_t name_from_path(const char *path, char *out, size_t cap) {
+size_t app_in_path(const char *path) {
     const char *app = strstr(path, ".app/");
-    if (app) {
-        const char *name = app, *inside = app + 5;
+    return app ? (size_t)(app - path) + 4 : 0;
+}
+
+path_kind_t name_from_path(const char *path, char *out, size_t cap) {
+    size_t bundle = app_in_path(path);
+    if (bundle) {
+        const char *app = path + bundle - 4, *name = app, *inside = app + 5;
         while (name > path && name[-1] != '/') name--;
         fmt_name(out, cap, name, (size_t)(app - name));
         return !strncmp(inside, "Contents/MacOS/", 15) && !strchr(inside + 15, '/') ? PATH_APP : PATH_APP_HELPER;

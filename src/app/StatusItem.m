@@ -21,6 +21,11 @@
 @implementation TilesView
 - (NSView *)hitTest:(NSPoint)p { return nil; }  // clicks belong to the button
 - (void)viewDidChangeEffectiveAppearance { [self.item appearanceChanged]; }
+- (void)setFrameSize:(NSSize)size {  // menu bars differ in height from screen to screen
+    BOOL higher = size.height != NSHeight(self.frame);
+    [super setFrameSize:size];
+    if (higher) [self.item appearanceChanged];
+}
 - (void)viewDidChangeBackingProperties { [self.item appearanceChanged]; }
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSAccessibilityRole)accessibilityRole { return NSAccessibilityStaticTextRole; }

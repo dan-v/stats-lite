@@ -106,7 +106,9 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
                                       NSWorkspaceDidWakeNotification, NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceSessionDidBecomeActiveNotification])
         [workspace addObserver:self selector:@selector(surroundingsChanged:) name:name object:nil];
     for (NSNotificationName name in @[@"com.apple.screenIsLocked", @"com.apple.screenIsUnlocked"])
-        [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(surroundingsChanged:) name:name object:nil];
+        // At once: by default these wait while another app is active, and "unlocked" would be missing.
+        [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(surroundingsChanged:) name:name object:nil
+                                                suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
     [workspace addObserver:self selector:@selector(displayOptionsChanged:) name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
     [local addObserver:self selector:@selector(screensRearranged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
     // Unlike NSProcessInfo's thermal state this tells "warm" from "macOS slows it down".
