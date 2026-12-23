@@ -546,7 +546,32 @@ static void rates_are_back_soon_after_a_sleep(void) {
     CHECK_NEAR(g_app[0].value, 3, 1e-3);
 }
 
+static void a_process_that_becomes_another_gets_its_name(void) {
+    start();
+    char name[APP_NAME];
+    float cores;
+    fake_t *f = add(50, "bash", JOB_OWN);
+    top(BY_CPU, 0);
+    f->use.cpu += 2;
+    top(BY_CPU, 1);
+    CHECK_STR(g_app[0].name, "bash");
+    f->name = "java";
+    for (int i = 0; i < 8; i++) f->use.cpu += 2, top(BY_CPU, 1);
+    CHECK_STR(g_app[0].name, "java");
+
+    start();  // the same for the history's captions
+    f = add(50, "bash", JOB_OWN);
+    apps_busiest(g_now, 1, name, sizeof name, &cores);
+    f->use.cpu += 60;
+    CHECK(apps_busiest(g_now += 60, 1, name, sizeof name, &cores));
+    CHECK_STR(name, "bash");
+    f->name = "java", f->use.cpu += 60;
+    CHECK(apps_busiest(g_now += 60, 1, name, sizeof name, &cores));
+    CHECK_STR(name, "java");
+}
+
 int main(void) {
+    RUN(a_process_that_becomes_another_gets_its_name);
     RUN(rates_are_back_soon_after_a_sleep);
     RUN(a_name_may_come_last);
     RUN(helpers_count_for_their_app);

@@ -24,7 +24,7 @@ typedef struct {
     pid_t pid;
     uint8_t kind, main : 1;  // main: the app's own process, not a helper
     uint8_t shown : 1;   // belongs to a row of the memory page
-    int16_t name;        // index into g_name, -1: not looked up yet
+    int16_t name;        // index into g_name, -1: to be looked up
     job_t job;
     use_t last;          // the reading before the next one
     double t;            // when that was, 0: never
@@ -74,6 +74,8 @@ static void merge(const pid_t *pid, int n) {
         if (g_process[i].kind == FOLLOWER) g_process[i].kind = UNKNOWN;  // one of them takes over
 }
 
+static int has_turn(const process_t *p) { return (g_round + (unsigned)p->pid) % TURN == 0; }
+
 static process_t *find(pid_t pid) {
     int lo = 0, hi = g_count;
     while (lo < hi) {
@@ -114,6 +116,8 @@ static float read_process(process_t *p, double now) {
         p->in = (float)(MAX(u.read - p->last.read, 0) / dt);
         p->out = (float)(MAX(u.written - p->last.written, 0) / dt);
     }
+    // A script that starts a program in its own place becomes somebody else, and keeps its number.
+    if (p->cores >= NOTICED && has_turn(p)) p->name = -1;
     p->last = u;
     p->t = now;
     return cores;
@@ -133,7 +137,7 @@ static void look(double now, float busy) {
     int all = g_looks++ < (memory ? 1 : 2);  // first take stock, then see who does what
     float gap = busy;
     for (process_t *p = g_process; p < g_process + g_count; p++)
-        if (all || p->kind == UNKNOWN || (memory ? p->shown : p->cores >= ACTIVE || (g_by == BY_DISK && p->in + p->out > 0)) || (g_round + (unsigned)p->pid) % TURN == 0)
+        if (all || p->kind == UNKNOWN || (memory ? p->shown : p->cores >= ACTIVE || (g_by == BY_DISK && p->in + p->out > 0)) || has_turn(p))
             gap -= read_process(p, now);
     g_round++;
     float more = MAX(UNEXPLAINED, busy * UNEXPLAINED_PART), limit = g_gap + more, normal = g_gap + more / 2;
@@ -266,7 +270,9 @@ static float tally(float load, app_t *top) {
     clear_groups();
     for (process_t *p = g_process; p < g_process + g_count; p++) {
         float share = p->used + (p->children + p->late) * part;
-        if (share > 0.01f * load) add(p, share, 0);
+        if (share <= 0.01f * load) continue;
+        p->name = -1;  // the last look was minutes ago, see read_process
+        add(p, share, 0);
     }
     memset(top, 0, sizeof *top);
     rank(top, 1);
@@ -283,7 +289,7 @@ int apps_busiest(double now, float busy, char *name, size_t cap, float *cores) {
     // first one used: whoever that is, it was not busier.
     for (int all = !known; all < 2; all++) {
         for (process_t *p = g_process; p < g_process + g_count; p++)
-            if (p->t < now && (all || p->kind == UNKNOWN || p->cores >= ACTIVE || is_recent(p, now) || (g_round + (unsigned)p->pid) % TURN == 0)) read_process(p, now);
+            if (p->t < now && (all || p->kind == UNKNOWN || p->cores >= ACTIVE || is_recent(p, now) || has_turn(p))) read_process(p, now);
         float missing = known ? tally(busy * dt, &top) : 0;
         if (missing < top.value) break;
     }
