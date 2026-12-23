@@ -84,6 +84,7 @@ bench/compare.sh old.app new.app            # two builds of the app, in turns
 | Compare layouts without their unused bytes | before, the item was laid out again on nearly every update, 230 k each time on the main thread | yes |
 | Add the main menu with the settings window instead of at launch | setting it loads Writing Tools, SwiftUI and 400 more libraries; 13.7 to 11.8 MB | yes |
 | `MallocSpaceEfficient` in Info.plist, an allocator that hands memory back sooner | after 3 minutes 11.5 instead of 13.9 MB with the item, 23.3 instead of 26.0 MB with the panel, for 1 to 5% more instructions. The switch is undocumented, so a new macOS may ignore it. It works when the app is opened as in Finder; a launch at login was not checked | yes |
+| On a nearly full disk, ask macOS what it could free only when somebody would see it | 0.62 instead of 0.75 billion for the first 6 seconds, and as much less every hour | yes |
 | Read an idle GPU every other time | about 50 k/s less | yes |
 | Load UserNotifications and ServiceManagement when needed | AppKit has all but one of their libraries loaded already; no gain | no |
 | Release the panel's window after closing | 22.8 MB instead of 22.7 | no |

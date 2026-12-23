@@ -114,11 +114,18 @@ static void note_gpu(double now) {
 // With some slack, or a disk right at the limit would be asked for an estimate over and over.
 static int disk_low(void) { return g_latest.disk_total && (double)g_latest.disk_free < (g_disk_low ? 0.14 : 0.12) * (double)g_latest.disk_total; }
 
+// The estimate costs as much as minutes of everything else, so somebody has to see its result.
+static int disk_matters(void) {
+    int matters = g_wish.page >= 0 || g_state.config.alerts & 1u << A_DISK;
+    for (int i = 0; i < g_state.config.tiles; i++) matters |= g_state.config.tile[i].metric == M_DISK;
+    return matters;
+}
+
 static void replan(double now) {
     uint16_t period[SRC_COUNT];
     engine_plan(&g_state.config, g_wish.visible, g_wish.page, g_wish.low_power, period);
     g_disk_low = disk_low();
-    if (g_disk_low) at_least(&period[SRC_PURGEABLE], 3600);  // before we worry anybody
+    if (g_disk_low && disk_matters()) at_least(&period[SRC_PURGEABLE], 3600);  // before we worry anybody
     for (int i = 0; i < SRC_COUNT; i++) schedule_set(&g_schedule, i, period[i]);
     if (g_wish.page != g_page) {
         g_page = g_wish.page;
@@ -246,7 +253,7 @@ double engine_step(double now, double unix_now) {
     os_unfair_lock_unlock(&g_lock);
 
     unsigned due = schedule_due(&g_schedule, now) | sampler_news();
-    if (g_read[SRC_PURGEABLE] > 0 && now - g_read[SRC_PURGEABLE] < 500) due &= ~SOURCE(SRC_PURGEABLE);  // however often the page is opened
+    if (g_read[SRC_PURGEABLE] > 0 && now - g_read[SRC_PURGEABLE] < (g_page == M_DISK ? 500 : 3500)) due &= ~SOURCE(SRC_PURGEABLE);  // however often the page is opened
     unsigned rest = gpu_may_rest(now) ? due & SOURCE(SRC_GPU) : 0;
     due &= ~rest;
     int apps_due = g_page >= 0 && now >= g_apps_at;

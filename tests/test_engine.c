@@ -357,6 +357,24 @@ static void a_filling_disk_is_asked_what_can_be_freed(void) {
     run(200);
 }
 
+static void nobody_to_tell_means_no_estimate(void) {
+    reset(0);
+    g_now += 7200;
+    g_mac.disk_total = 100, g_mac.disk_free = 5;
+    int asked = g_reads[SRC_PURGEABLE];
+    run(200);
+    CHECK(g_reads[SRC_PURGEABLE] == asked);
+    for (int i = 0; i < 3; i++) {  // once an hour, however often the panel is opened
+        engine_watch(1, M_CPU);
+        run(5);
+        engine_watch(1, -1);
+        run(700);
+        CHECK(g_reads[SRC_PURGEABLE] == asked + 1);
+    }
+    g_mac.disk_free = 50;
+    run(200);
+}
+
 static void a_resting_gpu_leaves_no_gap(void) {
     float v[8];
     reset(0);
@@ -500,6 +518,7 @@ int main(void) {
     RUN(a_missing_value_is_made_up_for);
     RUN(sleep_ends_what_went_on_before);
     RUN(a_filling_disk_is_asked_what_can_be_freed);
+    RUN(nobody_to_tell_means_no_estimate);
     RUN(a_resting_gpu_leaves_no_gap);
     RUN(one_stuck_program_is_named);
     RUN(every_alert_has_words);
