@@ -460,7 +460,7 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
     color_t color = d->t->metric[d->v->page];
     attention_t attention = metric_attention((metric_t)d->v->page, s);
     double today = panel_mark(RANGE_WEEK, d->s->unix_now, 0), now = d->s->unix_now;
-    float sum = 0, most[2] = {0};
+    float sum = 0;
     int n = 0;
 #define FACT(name, color) (f[n].label = (name), f[n].key = (color), strlcpy(f[n].value, "--", sizeof f[n].value), f[n++].value)
     switch (d->v->page) {
@@ -491,10 +491,6 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
     case M_NETWORK:
         fmt_bytes(FACT("Received today", 0), history_total(H_NET_IN, today, now));
         fmt_bytes(FACT("Sent today", 0), history_total(H_NET_OUT, today, now));
-        for (int i = 0; i < k->n; i++)
-            for (int j = 0; j < 2; j++) most[j] = fmaxf(most[j], d->v->range == RANGE_LIVE ? k->avg[j][i] : k->peak[j][i]);
-        fmt_rate(FACT("Peak in", 0), most[0]);
-        fmt_rate(FACT("Peak out", 0), most[1]);
         strlcpy(FACT("Connection", 0), !s->online ? "None" : s->network[0] ? s->network : s->interface, FACT_CAP);
         strlcpy(FACT("Address", 0), s->address[0] ? s->address : "--", FACT_CAP);
         break;
