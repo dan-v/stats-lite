@@ -522,7 +522,6 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
         if (s->fans && s->fan_rpm[0] + s->fan_rpm[1] < 1) strlcpy(FACT(s->fans > 1 ? "Fans" : "Fan", 0), "Off", FACT_CAP);
         else if (s->fans == 1) snprintf(FACT("Fan", 0), FACT_CAP, "%.0f rpm", (double)s->fan_rpm[0]);
         else if (s->fans > 1) snprintf(FACT("Fans", 0), FACT_CAP, "%.0f, %.0f rpm", (double)s->fan_rpm[0], (double)s->fan_rpm[1]);
-        if (n < FACTS) temperature(FACT("CPU", 0), &d->s->config, s->cpu_temp);
         break;
     }
 #undef FACT
