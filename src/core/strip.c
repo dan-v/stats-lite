@@ -52,7 +52,7 @@ typedef struct {
 } header_t;
 
 typedef struct {
-    color_t line, fill, line2, fill2;
+    color_t line, fill, line2;
     float gauge;  // rounded to what can be seen; < 0: a graph
     int n;
     level_t first[MAX_TILE_COLUMNS], second[MAX_TILE_COLUMNS];

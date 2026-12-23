@@ -8,7 +8,6 @@
 #include <string.h>
 #include <sys/param.h>
 
-
 static inline int px(float points, float scale) { return (int)floorf(points * scale + 0.5f); }
 
 // ---- Fingerprints -------------------------------------------------------------------

@@ -29,7 +29,6 @@ void history_add(series_t s, double now, double unix_now, double span, float v);
 void history_live(series_t s, double now, double seconds_per_column, float *out, int n);
 void history_minutes(series_t s, double unix_now, int minutes, float *avg, float *peak, int n);
 
-
 // The same for columns that are kept: recomputes only those that can have changed since the
 // call that filled them. `stamp` says when that was; all zero: never.
 typedef struct { long long minute; unsigned version; int series, minutes, n; } history_stamp_t;

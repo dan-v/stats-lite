@@ -477,10 +477,7 @@ static NSView *background(NSView *content) {
         [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:@"/System/Applications/Utilities/Activity Monitor.app"]
                                             configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
         break;
-    case R_SETTINGS:
-        [self dismiss];
-        [self.pageDelegate panelWantsSettings:self];
-        break;
+    case R_SETTINGS: [self.pageDelegate panelWantsSettings:self]; break;  // which closes the panel
     default: break;
     }
 }
