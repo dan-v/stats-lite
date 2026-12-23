@@ -24,6 +24,14 @@ typedef struct {
     int look, clock_12h;   // look: see theme.h
 } view_t;
 
-int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t out[MAX_REGIONS]);  // returns how many
+// Fingerprints of what a frame shows, part by part. All zero for a blank frame.
+#define PANEL_PARTS 32
+typedef struct { uint64_t print[PANEL_PARTS]; } panel_held_t;
+
+// Draws the parts that differ from what `held` says the canvas shows, and updates it. Parts
+// that `shown`, the frame on screen, has already are copied from there. NULL for held: draws
+// everything. Returns how many regions there are.
+int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t out[MAX_REGIONS], panel_held_t *held,
+               const canvas_t *shown, const panel_held_t *shown_held);
 const region_t *panel_hit(const region_t *r, int n, float x, float y);
 void panel_describe(const region_t *r, const view_t *v, const state_t *s, char label[64], char value[64]);  // for accessibility

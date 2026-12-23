@@ -68,7 +68,7 @@ static int panels(const char *directory, const char *name, const int *page, int 
         g_state.page = page[i];
         g_state.apps = demo_apps((usage_t)page[i], g_state.app, APP_ROWS);
         g_state.apps_ready = 1;
-        panel_draw(&one, &(view_t){.page = page[i], .look = look}, &g_state, region);
+        panel_draw(&one, &(view_t){.page = page[i], .look = look}, &g_state, region, NULL, NULL, NULL);
         gfx_round(&all, x, 0, PANEL_WIDTH, PANEL_HEIGHT, 18, backdrop(look));
         put(&all, one.px, one.stride, one.w, one.h, (int)(x * SCALE), 0);
         free(one.px);

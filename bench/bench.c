@@ -83,8 +83,8 @@ static void drawing(void) {
         s.page = page;
         s.apps = demo_apps((usage_t)page, s.app, APP_ROWS);
         snprintf(name, sizeof name, "panel, %s", metric_name((metric_t)page));
-        panel_draw(&c, &v, &s, region);
-        COST(name, panel_draw(&c, &v, &s, region));
+        panel_draw(&c, &v, &s, region, NULL, NULL, NULL);
+        COST(name, panel_draw(&c, &v, &s, region, NULL, NULL, NULL));
     }
     free(c.px);
     printf("  %-28s %8.1f KB\n", "text caches", (double)gfx_cache_bytes() / 1024);

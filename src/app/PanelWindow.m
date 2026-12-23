@@ -50,9 +50,13 @@
 }
 @end
 
+// Three: the mouse can ask for new ones faster than the screen shows them.
+#define FRAMES 3
+
 // ---- The view ------------------------------------------------------------------------
 @implementation PanelView {
     sheet_t _sheet;
+    panel_held_t _held[FRAMES];  // what each frame of the sheet shows
     region_t _region[MAX_REGIONS];
     int _regions;
     NSMutableDictionary<NSNumber *, RegionElement *> *_elements;
@@ -71,15 +75,18 @@
     [super updateTrackingAreas];
 }
 
-// Three frames: the mouse can ask for new ones faster than the screen shows them.
 - (void)updateLayer {
     if (self.state->page < 0) return;
     CGFloat scale = self.window.backingScaleFactor;
     self.state->look = look_of_view(self);
-    if (sheet_resize(&_sheet, PANEL_WIDTH, PANEL_HEIGHT, (float)scale, 3)) self.layer.contents = (__bridge id)_sheet.surface;
+    if (sheet_resize(&_sheet, PANEL_WIDTH, PANEL_HEIGHT, (float)scale, FRAMES)) {
+        memset(_held, 0, sizeof _held);
+        self.layer.contents = (__bridge id)_sheet.surface;
+    }
     canvas_t c = sheet_begin(&_sheet);
     if (!c.px) return;
-    _regions = panel_draw(&c, self.state, engine_lock(), _region);
+    canvas_t shown = sheet_shown(&_sheet, &c);
+    _regions = panel_draw(&c, self.state, engine_lock(), _region, &_held[(_sheet.front + 1) % FRAMES], &shown, &_held[_sheet.front]);
     engine_unlock();
     sheet_end(&_sheet);
     self.layer.contentsScale = scale;

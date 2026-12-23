@@ -30,6 +30,16 @@
 
 #define MAX_CHART_COLUMNS 1024
 
+typedef struct { const char *label; char value[40]; color_t key; } fact_t;  // key: the color it has in the bar below
+#define FACTS 6
+
+typedef struct {
+    int n, series;
+    float avg[2][MAX_CHART_COLUMNS], peak[2][MAX_CHART_COLUMNS];  // the peak only where minutes are shown
+    history_stamp_t stamp[2];
+    int cursor;  // column under the mouse, -1: none
+} chart_t;
+
 typedef struct {
     const canvas_t *c;
     const view_t *v;
@@ -38,7 +48,44 @@ typedef struct {
     region_t *region;
     int regions;
     float chart_h, facts_top, extra_top;
+    chart_t *chart;
+    fact_t fact[FACTS];
+    int facts;
+    panel_held_t *held;
+    const canvas_t *shown;
+    const panel_held_t *shown_held;
 } draw_t;
+
+// ---- Parts ---------------------------------------------------------------------------
+// The panel consists of parts that do not touch each other. Each is drawn blind first, which
+// only takes its fingerprint; where the frame already shows the same, that is all.
+enum { PART_TILE, PART_HEAD = PAGE_COUNT, PART_GRAPH = 2 * PAGE_COUNT, PART_HERO = 3 * PAGE_COUNT, PART_CHART, PART_FACTS, PART_EXTRA, PART_APPS, PART_ROW, PART_FOOTER = PART_ROW + APP_ROWS };
+_Static_assert(PART_FOOTER < PANEL_PARTS, "more parts than fingerprints");
+
+static int part(draw_t *d, int id, int i, void (*draw)(draw_t *, int), float x, float y, float w, float h, color_t ground) {  // 1: drawn
+    if (d->held) {
+        const float at[5] = {x, y, w, h, d->c->scale};
+        uint64_t print = gfx_mix(ground, at, sizeof at);
+        canvas_t blind = *d->c;
+        const canvas_t *real = d->c;
+        int regions = d->regions;
+        blind.print = &print;
+        d->c = &blind;
+        draw(d, i);
+        d->c = real;
+        if (d->held->print[id] == print) return 0;
+        d->held->print[id] = print;
+        if (d->shown_held && d->shown_held->print[id] == print) {
+            gfx_copy(d->c, d->shown, x, y, w, h);
+            return 1;
+        }
+        d->regions = regions;
+    }
+    if (ground) gfx_set(d->c, x, y, w, h, ground);
+    else gfx_clear(d->c, x, y, w, h);
+    draw(d, i);
+    return 1;
+}
 
 static int region(draw_t *d, region_kind_t kind, int index, float x, float y, float w, float h) {  // 1: under the mouse
     if (d->regions < MAX_REGIONS) d->region[d->regions++] = (region_t){kind, index, x, y, w, h};
@@ -66,41 +113,66 @@ static void draw_gauge(draw_t *d, float x, float y, float w, float h, float frac
     if (fraction > 0) gfx_round(d->c, x, y, fmaxf(w * fminf(fraction, 1), h), h, h / 2, color);
 }
 
-static float draw_series(draw_t *d, metric_t m, float x, float y, float w, float h, float (*v)[MAX_CHART_COLUMNS], int n, int series, color_t color) {
-    level_t level[MAX_CHART_COLUMNS];
+typedef struct {
+    int n, series;
+    level_t level[2][MAX_CHART_COLUMNS];
+} small_t;
+
+static void prepare_series(metric_t m, float (*v)[MAX_CHART_COLUMNS], int n, int series, small_t *out) {
     float peak = 0, bottom = metric_floor(m);
     for (int i = 0; i < series * n; i++) peak = fmaxf(peak, v[i / n][i % n]);  // fmaxf ignores NaN
     float top = metric_scale(m, peak);
     for (int i = 0; i < n && bottom != 0; i++) v[0][i] = fmaxf(v[0][i] - bottom, 0) + (isnan(v[0][i]) ? NAN : 0);
-    gfx_levels(level, v[0], n, top - bottom);
-    gfx_graph(d->c, x, y, w, h, level, 1, color, with_alpha(color, (float)d->t->area / 255));
-    if (series > 1) {
-        gfx_levels(level, v[1], n, top - bottom);
-        gfx_graph(d->c, x, y, w, h, level, 1, d->t->ink2, 0);
-    }
-    return top;
+    for (int i = 0; i < series; i++) gfx_levels(out->level[i], v[i], n, top - bottom);
+    out->n = n;
+    out->series = series;
 }
 
-static void draw_tile(draw_t *d, metric_t m, float x, float y) {
-    static float v[2][MAX_CHART_COLUMNS];
-    const snapshot_t *s = &d->s->snapshot;
-    int hover = region(d, R_TILE, (int)m, x, y, TILE_W, TILE_H), selected = d->v->page == (int)m;
-    attention_t attention = metric_attention(m, s);
-    color_t color = attention ? d->t->attention[attention] : d->t->metric[m];
-    gfx_round(d->c, x, y, TILE_W, TILE_H, 8, selected ? d->t->active : hover ? d->t->hover : d->t->card);
+static float tile_x(int i) { return PAD + (float)(i % 3) * (TILE_W + TILE_GAP); }
+static float tile_y(int i) { return PAD + (float)(i / 3) * (TILE_H + TILE_GAP); }
 
-    char value[FMT_CAP];
-    metric_value(m, s, &d->s->config, value);
-    text(d, F_CAPTION, x + 8, y + 15, ALIGN_LEFT, 48, metric_name(m), selected ? d->t->ink : d->t->ink2);
-    number(d, F_BODY_STRONG, x + TILE_W - 8, y + 15, ALIGN_RIGHT, value, d->t->ink);
-    if (!metric_has_graph(m)) {
-        draw_gauge(d, x + 8, y + 30, TILE_W - 16, 6, metric_fraction(m, s), color);
-        return;
+static color_t tile_color(const draw_t *d, metric_t m) {
+    attention_t attention = metric_attention(m, &d->s->snapshot);
+    return attention ? d->t->attention[attention] : d->t->metric[m];
+}
+
+static color_t tile_ground(const draw_t *d, int i) {
+    return d->v->page == i ? d->t->active : d->v->hover == R_TILE && d->v->hover_index == i ? d->t->hover : d->t->card;
+}
+
+static void draw_tile_graph(draw_t *d, int i) {
+    static small_t g[PAGE_COUNT];
+    static float v[2][MAX_CHART_COLUMNS];
+    metric_t m = (metric_t)i;
+    float x = tile_x(i) + 8, y = tile_y(i) + 22, w = TILE_W - 16, h = 20;
+    if (d->c->print || !d->held) {  // drawing comes right after the fingerprint
+        series_t series[2];
+        int count = metric_series(m, series), n = gfx_columns(d->c, w);
+        for (int k = 0; k < count; k++) history_live(series[k], d->s->now, 2, v[k], n);
+        prepare_series(m, v, n, count, &g[i]);
     }
-    series_t series[2];
-    int count = metric_series(m, series), n = gfx_columns(d->c, TILE_W - 16);
-    for (int i = 0; i < count; i++) history_live(series[i], d->s->now, 2, v[i], n);
-    draw_series(d, m, x + 8, y + 22, TILE_W - 16, 20, v, n, count, color);
+    color_t color = tile_color(d, m);
+    gfx_graph(d->c, x, y, w, h, g[i].level[0], 1, color, with_alpha(color, (float)d->t->area / 255));
+    if (g[i].series > 1) gfx_graph(d->c, x, y, w, h, g[i].level[1], 1, d->t->ink2, 0);
+}
+
+static void draw_tile_head(draw_t *d, int i) {
+    metric_t m = (metric_t)i;
+    float x = tile_x(i), y = tile_y(i);
+    char value[FMT_CAP];
+    metric_value(m, &d->s->snapshot, &d->s->config, value);
+    text(d, F_CAPTION, x + 8, y + 15, ALIGN_LEFT, 48, metric_name(m), d->v->page == i ? d->t->ink : d->t->ink2);
+    number(d, F_BODY_STRONG, x + TILE_W - 8, y + 15, ALIGN_RIGHT, value, d->t->ink);
+}
+
+static void draw_tile(draw_t *d, int i) {  // the card
+    metric_t m = (metric_t)i;
+    float x = tile_x(i), y = tile_y(i);
+    const snapshot_t *s = &d->s->snapshot;
+    region(d, R_TILE, i, x, y, TILE_W, TILE_H);
+    gfx_card(d->c, x, y, TILE_W, TILE_H, 8, tile_ground(d, i));
+
+    if (!metric_has_graph(m)) draw_gauge(d, x + 8, y + 30, TILE_W - 16, 6, metric_fraction(m, s), tile_color(d, m));
 }
 
 // ---- Chart ---------------------------------------------------------------------------
@@ -108,20 +180,17 @@ static const struct { const char *name, *key; int minutes; } kRange[RANGE_COUNT]
     [RANGE_LIVE] = {"5 minutes", "5m", 5}, [RANGE_HOUR] = {"1 hour", "1h", 60}, [RANGE_DAY] = {"24 hours", "24h", 24 * 60}, [RANGE_WEEK] = {"7 days", "7d", HISTORY_MINUTES},
 };
 
-typedef struct {
-    int n, series;
-    float avg[2][MAX_CHART_COLUMNS], peak[2][MAX_CHART_COLUMNS];  // the peak only where minutes are shown
-    int cursor;  // column under the mouse, -1: none
-} chart_t;
-
 static void load_chart(draw_t *d, chart_t *k) {
     series_t series[2];
     int minutes = kRange[d->v->range].minutes;
     k->series = metric_series((metric_t)d->v->page, series);
     k->n = MIN(gfx_columns(d->c, CONTENT), MAX_CHART_COLUMNS);
     for (int i = 0; i < k->series; i++)
-        if (d->v->range == RANGE_LIVE) history_live(series[i], d->s->now, minutes * 60.0 / k->n, k->avg[i], k->n);
-        else history_minutes(series[i], d->s->unix_now, minutes, k->avg[i], k->peak[i], k->n);
+        if (d->v->range == RANGE_LIVE) {
+            history_live(series[i], d->s->now, minutes * 60.0 / k->n, k->avg[i], k->n);
+            k->stamp[i] = (history_stamp_t){0};
+        }
+        else history_minutes_again(series[i], d->s->unix_now, minutes, k->avg[i], k->peak[i], k->n, &k->stamp[i]);
     k->cursor = d->v->hover == R_CHART ? MAX(0, MIN((int)(d->v->hover_x * d->c->scale), k->n - 1)) : -1;
 }
 
@@ -183,26 +252,28 @@ static void draw_axis(draw_t *d) {
     }
 }
 
-static void draw_chart(draw_t *d, chart_t *k) {
+static void draw_chart(draw_t *d, int unused) {
+    (void)unused;
+    static level_t level[3][MAX_CHART_COLUMNS];  // drawing comes right after the fingerprint
+    static float top;
+    const chart_t *k = d->chart;
+    int fresh = d->c->print || !d->held, live = d->v->range == RANGE_LIVE;
     metric_t m = (metric_t)d->v->page;
     color_t color = d->t->metric[m];
     float peak = -1;
     for (int i = 0; i < k->series; i++)
-        for (int j = 0; j < k->n; j++) peak = fmaxf(peak, d->v->range == RANGE_LIVE ? k->avg[i][j] : k->peak[i][j]);
-    float top = metric_scale(m, peak);
+        for (int j = 0; j < k->n; j++) peak = fmaxf(peak, live ? k->avg[i][j] : k->peak[i][j]);
+    if (fresh) {
+        top = metric_scale(m, peak);
+        for (int i = 0; i < k->series; i++) gfx_levels(level[i], k->avg[i], k->n, top);
+        if (!live) gfx_levels(level[2], k->peak[0], k->n, top);
+    }
     draw_axis(d);
     if (peak < 0) text(d, F_BODY, PAD + CONTENT / 2, CHART_TOP + d->chart_h / 2 + 4, ALIGN_CENTER, 0, "No history yet", d->t->ink3);
-    level_t level[MAX_CHART_COLUMNS];
-    if (d->v->range != RANGE_LIVE) {  // the peaks of what is averaged, faintly behind
-        gfx_levels(level, k->peak[0], k->n, top);
-        gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level, 0, 0, with_alpha(color, 0.22f));
-    }
-    gfx_levels(level, k->avg[0], k->n, top);
-    gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level, 1.5f, color, with_alpha(color, (float)d->t->area / 255 * 0.8f));
-    if (k->series > 1) {
-        gfx_levels(level, k->avg[1], k->n, top);
-        gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level, 1.5f, d->t->ink2, 0);
-    }
+    // Behind it, faintly, the peaks of what is averaged.
+    if (!live) gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level[2], 0, 0, with_alpha(color, 0.22f));
+    gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level[0], 1.5f, color, with_alpha(color, (float)d->t->area / 255 * 0.8f));
+    if (k->series > 1) gfx_graph(d->c, PAD, CHART_TOP, CONTENT, d->chart_h, level[1], 1.5f, d->t->ink2, 0);
     draw_scale(d, top);
     region(d, R_CHART, 0, PAD, CHART_TOP, CONTENT, d->chart_h);
     if (k->cursor < 0) return;
@@ -249,7 +320,9 @@ static void cursor_caption(const draw_t *d, const chart_t *k, char *out, size_t 
 
 // What the chart's end shows, or the point under the mouse. With two series each has a line
 // of its own, and the dots in front are the key to the chart.
-static void draw_hero(draw_t *d, const chart_t *k) {
+static void draw_hero(draw_t *d, int unused) {
+    (void)unused;
+    const chart_t *k = d->chart;
     metric_t m = (metric_t)d->v->page;
     const snapshot_t *s = &d->s->snapshot;
     static const char *const kind[M_COUNT][2] = {[M_NETWORK] = {"in", "out"}, [M_DISK] = {"read", "write"}};
@@ -283,9 +356,6 @@ static void draw_hero(draw_t *d, const chart_t *k) {
 }
 
 // ---- Facts ---------------------------------------------------------------------------
-typedef struct { const char *label; char value[40]; color_t key; } fact_t;  // key: the color it has in the bar below
-#define FACTS 6
-
 static double midnight(double unix_now) {
     time_t t = (time_t)unix_now;
     struct tm tm;
@@ -376,7 +446,10 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
     return n;
 }
 
-static void draw_facts(draw_t *d, const fact_t *f, int n) {
+static void draw_facts(draw_t *d, int unused) {
+    (void)unused;
+    const fact_t *f = d->fact;
+    int n = d->facts;
     float w = (CONTENT - 16) / 2;
     for (int i = 0; i < n; i++) {
         float x = PAD + (float)(i % 2) * (w + 16), y = d->facts_top + 13 + FACT_H * (float)(i / 2), indent = 0;
@@ -400,7 +473,7 @@ static void draw_cores(draw_t *d) {
         for (int i = 0; i < s->cores; i++) {
             if (s->cluster[i] != k) continue;
             float fill = roundf(CORES_H * s->core[i] * 2) / 2;
-            gfx_round(d->c, x, y, w, CORES_H, 2, d->t->card);
+            gfx_card(d->c, x, y, w, CORES_H, 2, d->t->card);
             if (fill > 0) gfx_round(d->c, x, y + CORES_H - fill, w, fill, fminf(2, fill / 2), d->t->metric[M_CPU]);
             sum += s->core[i];
             n++;
@@ -429,7 +502,8 @@ static void draw_parts(draw_t *d, const part_t *p, int n, double total) {
     gfx_round_corners(d->c, PAD, y, CONTENT, h, 4);
 }
 
-static void draw_extra(draw_t *d) {
+static void draw_extra(draw_t *d, int unused) {
+    (void)unused;
     const snapshot_t *s = &d->s->snapshot;
     color_t color = d->t->metric[d->v->page], rest = d->t->track;
     switch (d->v->page) {
@@ -481,43 +555,53 @@ static void app_values(int page, const app_t *a, char first[FMT_CAP], char secon
     }
 }
 
-static void draw_apps(draw_t *d) {
+static int two_values(const draw_t *d) { return d->v->page == M_NETWORK || d->v->page == M_DISK; }
+#define APPS_RIGHT (PAD + CONTENT - 6)
+#define APPS_COLUMN 66.0f
+
+static void draw_apps(draw_t *d, int unused) {  // all but the rows
+    (void)unused;
     static const char *const title[PAGE_COUNT][3] = {
         [M_CPU] = {"Apps", "100% = one core"}, [M_GPU] = {"Apps", "of the GPU"}, [M_MEMORY] = {"Apps", "in memory"},
         [M_NETWORK] = {"Apps", "in", "out"},   [M_DISK] = {"Apps", "read", "write"}, [M_POWER] = {"Apps", "CPU power"},
     };
     const state_t *s = d->s;
-    int rows = s->apps, page = d->v->page, two = title[page][2] != NULL;
-    float y = APPS_TOP, right = PAD + CONTENT - 6, column = 66;
+    int page = d->v->page, two = two_values(d);
+    float y = APPS_TOP, right = APPS_RIGHT, column = APPS_COLUMN;
     text(d, F_CAPTION, PAD, y + 10, ALIGN_LEFT, 0, title[page][0], d->t->ink2);
     text(d, F_CAPTION, two ? right - column : right, y + 10, ALIGN_RIGHT, 0, title[page][1], d->t->ink3);
     if (two) text(d, F_CAPTION, right, y + 10, ALIGN_RIGHT, 0, title[page][2], d->t->ink3);
     y += 16;
-    if (!rows) {
+    if (!s->apps)
         text(d, F_BODY, PAD + CONTENT / 2, y + 44, ALIGN_CENTER, 0, s->apps_ready ? "Nothing to see right now" : "Measuring", d->t->ink3);
-        return;
+}
+
+static float row_y(int i) { return APPS_TOP + 16 + ROW_H * (float)i; }
+
+static void draw_row(draw_t *d, int i) {
+    const state_t *s = d->s;
+    if (i >= s->apps) return;
+    int page = d->v->page, two = two_values(d);
+    float y = row_y(i), right = APPS_RIGHT, column = APPS_COLUMN, largest = fmaxf(s->app[0].value + s->app[0].second, 1e-9f);
+    const app_t *a = &s->app[i];
+    char first[FMT_CAP], second[FMT_CAP];
+    int hover = region(d, R_APP, i, PAD, y, CONTENT, ROW_H);
+    if (hover) gfx_card(d->c, PAD, y + 0.5f, CONTENT, ROW_H - 1, 5, d->t->card);
+    float w = CONTENT * (a->value + a->second) / largest;
+    if (w >= 2) gfx_round(d->c, PAD, y + 0.5f, w, ROW_H - 1, fminf(5, w / 2), with_alpha(d->t->metric[page], 0.2f));
+    float end = PAD + 12 + text(d, F_BODY, PAD + 6, y + 14, ALIGN_LEFT, CONTENT - (two ? 2 : 1) * column - 12, a->name, d->t->ink);
+    if (hover && a->processes > 1 && end < 130) {
+        snprintf(second, sizeof second, "%d processes", a->processes);
+        number(d, F_CAPTION, end, y + 14, ALIGN_LEFT, second, d->t->ink3);
     }
-    float largest = fmaxf(s->app[0].value + s->app[0].second, 1e-9f);
-    for (int i = 0; i < rows; i++, y += ROW_H) {
-        const app_t *a = &s->app[i];
-        char first[FMT_CAP], second[FMT_CAP];
-        int hover = region(d, R_APP, i, PAD, y, CONTENT, ROW_H);
-        if (hover) gfx_round(d->c, PAD, y + 0.5f, CONTENT, ROW_H - 1, 5, d->t->card);
-        float w = CONTENT * (a->value + a->second) / largest;
-        if (w >= 2) gfx_round(d->c, PAD, y + 0.5f, w, ROW_H - 1, fminf(5, w / 2), with_alpha(d->t->metric[page], 0.2f));
-        float end = PAD + 12 + text(d, F_BODY, PAD + 6, y + 14, ALIGN_LEFT, CONTENT - (two ? 2 : 1) * column - 12, a->name, d->t->ink);
-        if (hover && a->processes > 1 && end < 130) {
-            snprintf(second, sizeof second, "%d processes", a->processes);
-            number(d, F_CAPTION, end, y + 14, ALIGN_LEFT, second, d->t->ink3);
-        }
-        app_values(page, a, first, second);
-        number(d, F_BODY, two ? right - column : right, y + 14, ALIGN_RIGHT, first, d->t->ink);
-        if (two) number(d, F_BODY, right, y + 14, ALIGN_RIGHT, second, d->t->ink);
-    }
+    app_values(page, a, first, second);
+    number(d, F_BODY, two ? right - column : right, y + 14, ALIGN_RIGHT, first, d->t->ink);
+    if (two) number(d, F_BODY, right, y + 14, ALIGN_RIGHT, second, d->t->ink);
 }
 
 // ---- The whole panel -------------------------------------------------------------------
-static void draw_footer(draw_t *d) {
+static void draw_footer(draw_t *d, int unused) {
+    (void)unused;
     static const struct { region_kind_t kind; const char *name; } button[] = {{R_ACTIVITY_MONITOR, "Activity Monitor"}, {R_SETTINGS, "Settings"}};
     gfx_fill(d->c, PAD, FOOTER_TOP, CONTENT, 0.5f, d->t->line);
     for (int i = 0; i < 2; i++) {
@@ -527,25 +611,38 @@ static void draw_footer(draw_t *d) {
     }
 }
 
-int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t out[MAX_REGIONS]) {
+int panel_draw(const canvas_t *c, const view_t *v, const state_t *s, region_t out[MAX_REGIONS], panel_held_t *held,
+               const canvas_t *shown, const panel_held_t *shown_held) {
     static chart_t chart;
-    draw_t d = {.c = c, .v = v, .s = s, .t = theme(v->look), .region = out};
-    gfx_clear(c, 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
-    for (int i = 0; i < PAGE_COUNT; i++)
-        draw_tile(&d, (metric_t)i, PAD + (float)(i % 3) * (TILE_W + TILE_GAP), PAD + (float)(i / 3) * (TILE_H + TILE_GAP));
+    draw_t d = {.c = c, .v = v, .s = s, .t = theme(v->look), .region = out, .chart = &chart, .held = held, .shown = shown, .shown_held = shown_held};
     load_chart(&d, &chart);
-    fact_t fact[FACTS];
-    int facts = collect_facts(&d, &chart, fact);
-    float extra = extra_height(v, &s->snapshot);
+    d.facts = collect_facts(&d, &chart, d.fact);
+    float extra = extra_height(v, &s->snapshot), apps_end = row_y(APP_ROWS);
     d.extra_top = APPS_TOP - SECTION_GAP - extra;
-    d.facts_top = d.extra_top - (extra > 0 ? SECTION_GAP : 0) - FACT_H * (float)((facts + 1) / 2);
+    d.facts_top = d.extra_top - (extra > 0 ? SECTION_GAP : 0) - FACT_H * (float)((d.facts + 1) / 2);
     d.chart_h = d.facts_top - 22 - CHART_TOP;
-    draw_hero(&d, &chart);
-    draw_chart(&d, &chart);
-    draw_facts(&d, fact, facts);
-    draw_extra(&d);
-    draw_apps(&d);
-    draw_footer(&d);
+
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        float x = tile_x(i), y = tile_y(i);
+        int whole = part(&d, PART_TILE + i, i, draw_tile, x, y, TILE_W, TILE_H, 0);
+        if (whole && held) held->print[PART_HEAD + i] = held->print[PART_GRAPH + i] = 0;
+        part(&d, PART_HEAD + i, i, draw_tile_head, x + 7, y + 4, TILE_W - 14, 16, tile_ground(&d, i));
+        if (!metric_has_graph((metric_t)i)) continue;
+        part(&d, PART_GRAPH + i, i, draw_tile_graph, x + 8, y + 22, TILE_W - 16, 20, tile_ground(&d, i));
+    }
+    // From the tiles to the footer every part takes the full width and begins where the one above ends.
+    const float tiles_end = PAD + 2 * TILE_H + TILE_GAP, chart_at = CHART_TOP - 6;
+    part(&d, PART_HERO, 0, draw_hero, 0, tiles_end, PANEL_WIDTH, chart_at - tiles_end, 0);
+    part(&d, PART_CHART, 0, draw_chart, 0, chart_at, PANEL_WIDTH, d.facts_top - chart_at, 0);
+    part(&d, PART_FACTS, 0, draw_facts, 0, d.facts_top, PANEL_WIDTH, d.extra_top - d.facts_top, 0);
+    part(&d, PART_EXTRA, 0, draw_extra, 0, d.extra_top, PANEL_WIDTH, APPS_TOP - d.extra_top, 0);
+    // Without rows there is a word in their place.
+    int whole = part(&d, PART_APPS, 0, draw_apps, 0, APPS_TOP, PANEL_WIDTH, s->apps ? 16 : apps_end - APPS_TOP, 0);
+    for (int i = 0; i < APP_ROWS; i++) {
+        if (whole && held) held->print[PART_ROW + i] = 0;
+        if (s->apps) part(&d, PART_ROW + i, i, draw_row, 0, row_y(i), PANEL_WIDTH, ROW_H, 0);
+    }
+    part(&d, PART_FOOTER, 0, draw_footer, 0, apps_end, PANEL_WIDTH, PANEL_HEIGHT - apps_end, 0);
     return d.regions;
 }
 

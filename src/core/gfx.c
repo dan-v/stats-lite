@@ -11,6 +11,29 @@
 
 static inline int px(float points, float scale) { return (int)floorf(points * scale + 0.5f); }
 
+// ---- Fingerprints -------------------------------------------------------------------
+// With 64 bits a mix-up is out of the question. Every step can be undone, so two inputs that
+// differ in one word never collide.
+static inline uint64_t mix64(uint64_t h, uint64_t v) {
+    h = (h ^ v) * 0x9e3779b97f4a7c15u;
+    return h ^ h >> 32;
+}
+
+uint64_t gfx_mix(uint64_t h, const void *p, size_t n) {
+    const uint8_t *b = p;
+    for (; n >= 8; n -= 8, b += 8) { uint64_t v; memcpy(&v, b, 8); h = mix64(h, v); }
+    uint64_t v = n;
+    for (; n; n--) v = v << 8 | *b++;
+    return mix64(h, v);
+}
+
+static void note(const canvas_t *c, int what, const float at[4], uint64_t more, color_t color) {
+    uint64_t v[2];
+    memcpy(v, at, sizeof v);
+    *c->print = mix64(mix64(mix64(mix64(*c->print, v[0]), v[1]), more), (uint64_t)what << 32 | color);
+}
+#define AT(a, b, c, d) (const float[4]){a, b, c, d}
+
 // ---- Pixels ------------------------------------------------------------------------
 // Everything is drawn 16 pixels at a time, as planes of premultiplied b, g, r and a.
 typedef uint8x16x4_t block_t;
@@ -36,27 +59,61 @@ static inline void over16(uint8_t *d, block_t s) {  // s over d
     vst4q_u8(d, s);
 }
 
-static inline void over(uint32_t *d, block_t s, int n) {  // the first n <= 16 pixels
+// The first n <= 16 pixels. `room` is how many there are before the canvas ends: where a whole
+// block fits, the rest of it is drawn with nothing, which leaves it as it is.
+static inline void over(uint32_t *d, block_t s, int n, int room) {
+    static const uint8_t keep[32] = {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
     if (n >= 16) { over16((uint8_t *)d, s); return; }
+    if (room >= 16) {
+        uint8x16_t mask = vld1q_u8(keep + 16 - n);
+        for (int k = 0; k < 4; k++) s.val[k] = vandq_u8(s.val[k], mask);
+        over16((uint8_t *)d, s);
+        return;
+    }
     uint32_t tmp[16] = {0};
     memcpy(tmp, d, (size_t)n * 4);
     over16((uint8_t *)tmp, s);
     memcpy(d, tmp, (size_t)n * 4);
 }
 
-static void span(uint32_t *d, int n, block_t s) {
-    for (; n > 0; n -= 16, d += 16) over(d, s, n);
+static inline void store(uint32_t *d, int n, block_t s) {  // n >= 4 pixels, whatever is there
+    uint32x4_t p = vreinterpretq_u32_u8(vzip1q_u8(vzip1q_u8(s.val[0], s.val[2]), vzip1q_u8(s.val[1], s.val[3])));
+    uint32x4x4_t four = {{p, p, p, p}};
+    for (; n >= 16; n -= 16, d += 16) vst1q_u32_x4(d, four);
+    if (n & 8) vst1q_u32(d, p), vst1q_u32(d + 4, p), d += 8;
+    if (n & 4) vst1q_u32(d, p), d += 4;
+    if (n & 3) vst1q_u32(d + (n & 3) - 4, p);  // the ends may overlap
 }
 
-// n pixels of s, each scaled by its coverage. Reads cov in whole blocks.
-static inline void cover(uint32_t *d, const uint8_t *cov, int n, block_t s) {
-    for (; n > 0; n -= 16, d += 16, cov += 16) {
+static void span(uint32_t *d, int n, block_t s, int room) {
+    if (n >= 4 && vgetq_lane_u8(s.val[3], 0) == 255) { store(d, n, s); return; }  // opaque: nothing to mix
+    for (; n >= 64; n -= 64, d += 64, room -= 64) {  // four blocks with one look, and mostly at nothing
+        uint8_t *p = (uint8_t *)d;
+        uint8x16_t a = vorrq_u8(vld4q_u8(p).val[3], vld4q_u8(p + 64).val[3]), b = vorrq_u8(vld4q_u8(p + 128).val[3], vld4q_u8(p + 192).val[3]);
+        int blank = !vmaxvq_u8(vorrq_u8(a, b));
+        for (int i = 0; i < 4; i++)
+            if (blank) vst4q_u8(p + 64 * i, s);
+            else over16(p + 64 * i, s);
+    }
+    for (; n > 0; n -= 16, d += 16, room -= 16) over(d, s, n, room);
+}
+
+// n pixels of s, each scaled by its coverage. Reads cov in whole blocks. Text is gray, so its
+// three colors are one multiplication.
+static inline __attribute__((always_inline)) void cover(uint32_t *d, const uint8_t *cov, int n, block_t s, int gray, int room) {
+    for (; n > 0; n -= 16, d += 16, cov += 16, room -= 16) {
         uint8x16_t c = vld1q_u8(cov);
         if (!vmaxvq_u8(c)) continue;
-        block_t part = {{mul255(s.val[0], c), mul255(s.val[1], c), mul255(s.val[2], c), mul255(s.val[3], c)}};
-        over(d, part, n);
+        block_t part;
+        part.val[0] = mul255(s.val[0], c);
+        part.val[1] = gray ? part.val[0] : mul255(s.val[1], c);
+        part.val[2] = gray ? part.val[0] : mul255(s.val[2], c);
+        part.val[3] = mul255(s.val[3], c);
+        over(d, part, n, room);
     }
 }
+
+static inline int is_gray(color_t c) { return (c & 255) == (c >> 8 & 255) && (c & 255) == (c >> 16 & 255); }
 
 // ---- Sheets ------------------------------------------------------------------------
 #define GUTTER 2  // blank pixels between frames, so scaling can never bleed one into another
@@ -100,6 +157,12 @@ canvas_t sheet_begin(sheet_t *s) {
     int back = (s->front + 1) % s->frames;
     return (canvas_t){(uint32_t *)IOSurfaceGetBaseAddress(s->surface) + back * (s->w + GUTTER),
                       (int)(IOSurfaceGetBytesPerRow(s->surface) / 4), s->w, s->h, s->scale};
+}
+
+canvas_t sheet_shown(const sheet_t *s, const canvas_t *back) {
+    canvas_t c = *back;
+    c.px += (s->front - (s->front + 1) % s->frames) * (s->w + GUTTER);
+    return c;
 }
 
 void sheet_end(sheet_t *s) {
@@ -215,11 +278,15 @@ static mask_t *mask_create(font_t f, CFStringRef text, float max_w, float scale,
     return m;
 }
 
-static void mask_draw(const canvas_t *c, const mask_t *m, float pen_x, int pen_y, block_t ink) {
+static void mask_draw(const canvas_t *c, const mask_t *m, float pen_x, int pen_y, color_t color) {
     int x = (int)floorf(pen_x + 0.5f) + m->x, y = pen_y + m->y;
     if (x < 0 || x >= c->w) return;
-    for (int r = MAX(0, -y); r < MIN(m->h, c->h - y); r++)
-        cover(c->px + (y + r) * c->stride + x, m->cov + r * m->w, MIN(m->w, c->w - x), ink);
+    block_t ink = solid(color);
+    int w = m->w, room = c->w - x, n = MIN(w, room), stride = c->stride, first = MAX(0, -y), end = MIN(m->h, c->h - y);
+    uint32_t *d = c->px + (y + first) * stride + x;
+    const uint8_t *cov = m->cov + first * w;
+    if (is_gray(color)) for (int r = first; r < end; r++, d += stride, cov += w) cover(d, cov, n, ink, 1, room);
+    else for (int r = first; r < end; r++, d += stride, cov += w) cover(d, cov, n, ink, 0, room);
 }
 
 // ---- Text --------------------------------------------------------------------------
@@ -277,13 +344,13 @@ float gfx_number_width(font_t f, float scale, const char *s) {
 
 void gfx_number(const canvas_t *c, font_t f, float x, float baseline, align_t a, const char *s, color_t color) {
     use_scale(c->scale);
+    if (c->print) { note(c, 1 + (int)a, AT(x, baseline, (float)f, 0), gfx_mix(0, s, strlen(s)), color); return; }
     int light = is_light(color), y = px(baseline, c->scale);
-    block_t ink = solid(color);
     float pen = x * c->scale;
     if (a != ALIGN_LEFT) pen -= number_width_px(f, s, light) * (a == ALIGN_RIGHT ? 1 : 0.5f);
     for (; *s; s++) {
         const mask_t *m = glyph(f, (unsigned char)*s, light);
-        mask_draw(c, m, pen, y, ink);
+        mask_draw(c, m, pen, y, color);
         pen += m->advance;
     }
 }
@@ -318,7 +385,9 @@ float gfx_text_width(font_t f, float scale, const char *s) { return line(f, scal
 float gfx_text(const canvas_t *c, font_t f, float x, float baseline, align_t a, float max_w, const char *s, color_t color) {
     const mask_t *m = line(f, c->scale, max_w, s, is_light(color));
     float pen = x * c->scale - m->advance * (a == ALIGN_RIGHT ? 1 : a == ALIGN_CENTER ? 0.5f : 0);
-    mask_draw(c, m, pen, px(baseline, c->scale), solid(color));
+    // The mask's address will not do: another line may get it later.
+    if (c->print) { note(c, 4, AT(pen, baseline, (float)f, max_w), gfx_mix(0, s, strlen(s)), color); return m->advance / c->scale; }
+    mask_draw(c, m, pen, px(baseline, c->scale), color);
     return m->advance / c->scale;
 }
 
@@ -329,15 +398,30 @@ static box_t clip(const canvas_t *c, float x, float y, float w, float h) {
     return (box_t){MAX(0, px(x, c->scale)), MAX(0, px(y, c->scale)), MIN(c->w, px(x + w, c->scale)), MIN(c->h, px(y + h, c->scale))};
 }
 
+void gfx_copy(const canvas_t *c, const canvas_t *from, float x, float y, float w, float h) {
+    box_t b = clip(c, x, y, w, h);
+    for (int r = b.y0; r < b.y1 && b.x1 > b.x0; r++)
+        memcpy(c->px + r * c->stride + b.x0, from->px + r * from->stride + b.x0, (size_t)(b.x1 - b.x0) * 4);
+}
+
+void gfx_set(const canvas_t *c, float x, float y, float w, float h, color_t color) {
+    box_t b = clip(c, x, y, w, h);
+    block_t s = solid(color);
+    int n = b.x1 - b.x0;
+    if (n < 4) { gfx_clear(c, x, y, w, h); gfx_fill(c, x, y, w, h, color); return; }
+    for (int r = b.y0; r < b.y1; r++) store(c->px + r * c->stride + b.x0, n, s);
+}
+
 void gfx_clear(const canvas_t *c, float x, float y, float w, float h) {
     box_t b = clip(c, x, y, w, h);
     for (int r = b.y0; r < b.y1 && b.x1 > b.x0; r++) memset(c->px + r * c->stride + b.x0, 0, (size_t)(b.x1 - b.x0) * 4);
 }
 
 void gfx_fill(const canvas_t *c, float x, float y, float w, float h, color_t color) {
+    if (c->print) { note(c, 5, AT(x, y, w, h), 0, color); return; }
     box_t b = clip(c, x, y, w, h);
     block_t ink = solid(color);
-    for (int r = b.y0; r < b.y1; r++) span(c->px + r * c->stride + b.x0, b.x1 - b.x0, ink);
+    for (int r = b.y0; r < b.y1; r++) span(c->px + r * c->stride + b.x0, b.x1 - b.x0, ink, c->w - b.x0);
 }
 
 // Coverage of the left end of every row that a rounded corner touches. The panel draws
@@ -365,23 +449,39 @@ static const corner_t *corner(float r) {
 
 #define MAX_ROUND_W 1024
 
-void gfx_round(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color) {
+static void rounded(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color, int blank) {
+    if (c->print) { note(c, 6, AT(x, y, w, h), (uint64_t)(radius * 1024), color); return; }
     int x0 = px(x, c->scale), y0 = px(y, c->scale), n = px(x + w, c->scale) - x0, rows = px(y + h, c->scale) - y0;
     if (x0 < 0 || y0 < 0 || n <= 0 || rows <= 0 || x0 + n > c->w || y0 + rows > c->h || n > MAX_ROUND_W) return;
     const corner_t *k = corner(fminf(radius * c->scale, (float)MIN(n, rows) / 2));
     block_t ink = solid(color);
+    // The corners' pixels go through one or two blocks at either end, the rest is a span.
+    int side = MIN((k->n + 15) & ~15, n), middle = n - 2 * side, room = c->w - x0;
     uint8_t cov[MAX_ROUND_W + 16];
-    memset(cov, 255, (size_t)n);
+    memset(cov, 255, middle > 0 ? (size_t)(2 * side) : (size_t)n);
+    int width = middle > 0 ? 2 * side : n;
     for (int j = 0; j < rows; j++) {
         uint32_t *d = c->px + (y0 + j) * c->stride + x0;
         int edge = MIN(j, rows - 1 - j);
-        if (edge >= k->n) { span(d, n, ink); continue; }
-        for (int i = 0; i < k->n; i++) cov[i] = cov[n - 1 - i] = k->cov[edge][i];
-        cover(d, cov, n, ink);
+        if (edge >= k->n) {
+            if (blank && n >= 4) store(d, n, ink);
+            else span(d, n, ink, room);
+            continue;
+        }
+        for (int i = 0; i < k->n; i++) cov[i] = cov[width - 1 - i] = k->cov[edge][i];
+        if (middle <= 0) { cover(d, cov, n, ink, 0, room); continue; }
+        cover(d, cov, side, ink, 0, room);
+        span(d + side, middle, ink, room - side);
+        cover(d + side + middle, cov + side, side, ink, 0, room - side - middle);
     }
 }
 
+void gfx_round(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color) { rounded(c, x, y, w, h, radius, color, 0); }
+
+void gfx_card(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color) { rounded(c, x, y, w, h, radius, color, 1); }
+
 void gfx_round_corners(const canvas_t *c, float x, float y, float w, float h, float radius) {
+    if (c->print) { note(c, 7, AT(x, y, w, h), (uint64_t)(radius * 1024), 0); return; }
     int x0 = px(x, c->scale), y0 = px(y, c->scale), x1 = px(x + w, c->scale), y1 = px(y + h, c->scale);
     if (x0 < 0 || y0 < 0 || x1 > c->w || y1 > c->h) return;
     const corner_t *k = corner(radius * c->scale);
@@ -440,6 +540,7 @@ static inline uint8x16_t mix(uint16x8_t s0, uint16x8_t s1, uint8_t line, uint16x
 }
 
 void gfx_graph(const canvas_t *c, float x, float y, float w, float h, const level_t *v, float width, color_t line, color_t fill) {
+    if (c->print) { note(c, 8, AT(x, y, w, h), gfx_mix(fill, v, (size_t)gfx_columns(c, w) * sizeof *v) + (uint64_t)(width * 1024), line); return; }
     int x0 = px(x, c->scale), y0 = px(y, c->scale), n = gfx_columns(c, w), rows = px(y + h, c->scale) - y0;
     if (n <= 0 || rows <= 0 || rows > 511 || x0 < 0 || x0 + n > c->w || y0 < 0 || y0 + rows > c->h) return;
     int coarse = rows > 255, pixel = 256 >> coarse;
@@ -450,20 +551,36 @@ void gfx_graph(const canvas_t *c, float x, float y, float w, float h, const leve
     for (int k = 0; k < 4; k++) l[k] = vgetq_lane_u8(kl.val[k], 0), f[k] = vgetq_lane_u8(kf.val[k], 0);
     const uint16x8_t one = vdupq_n_u16((uint16_t)pixel);
     const int16x8_t to_256 = vdupq_n_s16((int16_t)coarse);
+    // Most blocks of 16 columns are clear of the line in most rows: above it there is nothing
+    // to draw, below it only area.
+    uint16_t high[MAX_COLUMNS / 16], low[MAX_COLUMNS / 16];
+    for (int i = n; i < ((n + 15) & ~15); i++) e.hi[i] = 0, e.lo[i] = UINT16_MAX;
+    for (int i = 0; i < n; i += 16) {
+        high[i / 16] = vmaxvq_u16(vmaxq_u16(vld1q_u16(e.hi + i), vld1q_u16(e.hi + i + 8)));
+        low[i / 16] = vminvq_u16(vminq_u16(vld1q_u16(e.lo + i), vld1q_u16(e.lo + i + 8)));
+    }
+    const int room = c->w - x0, area = f[3] != 0;
     for (int r = 0; r < rows; r++) {
         int from = (rows - 1 - r) * pixel;  // the row's lower edge
         uint32_t *d = c->px + (y0 + r) * c->stride + x0;
         if (from >= e.top) continue;                             // above the whole line
-        if (from + pixel <= e.bottom) { span(d, n, kf); continue; }  // below all of it
+        if (from + pixel <= e.bottom) { if (area) span(d, n, kf, room); continue; }  // below all of it
         uint16x8_t base = vdupq_n_u16((uint16_t)from);
         for (int i = 0; i < n; i += 16) {
+            if (from >= high[i / 16]) continue;
+            if (from + pixel <= low[i / 16]) {
+                int start = i;
+                while (i + 16 < n && from + pixel <= low[i / 16 + 1]) i += 16;
+                if (area) span(d + start, MIN(i + 16, n) - start, kf, room - start);
+                continue;
+            }
             uint16x8_t a0 = vminq_u16(vqsubq_u16(vld1q_u16(e.lo + i), base), one), a1 = vminq_u16(vqsubq_u16(vld1q_u16(e.lo + i + 8), base), one);
             uint16x8_t s0 = vsubq_u16(vminq_u16(vqsubq_u16(vld1q_u16(e.hi + i), base), one), a0);
             uint16x8_t s1 = vsubq_u16(vminq_u16(vqsubq_u16(vld1q_u16(e.hi + i + 8), base), one), a1);
             block_t s;
             s0 = vshlq_u16(s0, to_256), s1 = vshlq_u16(s1, to_256), a0 = vshlq_u16(a0, to_256), a1 = vshlq_u16(a1, to_256);
             for (int k = 0; k < 4; k++) s.val[k] = mix(s0, s1, l[k], a0, a1, f[k]);
-            over(d + i, s, n - i);
+            over(d + i, s, n - i, room - i);
         }
     }
 }

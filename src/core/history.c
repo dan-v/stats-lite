@@ -58,9 +58,11 @@ static struct {
 } g_live[H_COUNT];
 
 static uint32_t g_minute;
+static uint32_t g_version;  // counts files and finished minutes
 static struct { double sum, weight; float peak; } g_part[H_COUNT];
 
 void history_open(const char *path) {
+    g_version++;
     history_close();
     g_file = path ? map_file(path) : NULL;
     if (!g_file) g_file = calloc(1, sizeof(file_t));
@@ -87,6 +89,7 @@ static slot_t *slot_for(uint32_t minute) {  // the minute's slot, started over i
 }
 
 static void finish_minute(void) {
+    g_version++;
     slot_t *s = NULL;
     for (int i = 0; i < H_COUNT; i++) {
         if (g_part[i].weight <= 0) continue;
@@ -149,8 +152,50 @@ static float minute_at(series_t s, int64_t minute, float *peak) {
 // Between two values that sit in the middle of their second or minute.
 static float between(float a, float b, float t) { return isnan(a) || isnan(b) ? (t < 0.5f ? a : b) : a + (b - a) * t; }
 
+// The seconds from `first` on, in one piece. NaN where there is no value.
+static void live_copy(series_t s, int64_t first, int n, float *out) {
+    int64_t from = MAX(MAX(first, 0), g_live[s].end - LIVE_SECONDS), to = MIN(first + n, g_live[s].end);
+    if (from >= to) from = to = first;
+    for (int i = 0; i < (int)(from - first); i++) out[i] = NAN;
+    for (int64_t k = from; k < to;) {
+        int at = (int)(k % LIVE_SECONDS), run = (int)MIN(to - k, LIVE_SECONDS - at);
+        memcpy(out + (k - first), g_live[s].bin + at, (size_t)run * sizeof *out);
+        k += run;
+    }
+    for (int i = (int)(to - first); i < n; i++) out[i] = NAN;
+}
+
+// The two widths in use have loops of their own, which the compiler turns into vectors.
+static void pairs(const float *v, float *out, int n) {  // one column per two seconds
+    for (int i = 0; i < n; i++) {
+        float a = v[2 * i], b = v[2 * i + 1], mean = (a + b) / 2;
+        a = isnan(a) ? b : a;
+        out[i] = isnan(mean) ? a : mean;
+    }
+}
+
+static void halves(const float *v, float *out, int n) {  // two columns per second, a quarter and three quarters of the way to the next
+    for (int i = 0; i < n / 2; i++) {
+        float a = v[i], b = v[i + 1], early = a + (b - a) * 0.25f, late = a + (b - a) * 0.75f;
+        out[2 * i] = isnan(early) ? a : early;
+        out[2 * i + 1] = isnan(late) ? b : late;
+    }
+}
+
 void history_live(series_t s, double now, double width, float *out, int n) {
-    int64_t end = llround(now), last = (int64_t)floor((double)(end - 1) / width);
+    float v[2 * LIVE_SECONDS];
+    int64_t end = llround(now);
+    if (width == 2 && n <= LIVE_SECONDS) {
+        live_copy(s, (((end - 1) >> 1) - (n - 1)) * 2, 2 * n, v);
+        pairs(v, out, n);
+        return;
+    }
+    if (width == 0.5 && n % 2 == 0 && n <= 2 * LIVE_SECONDS) {
+        live_copy(s, end - 1 - n / 2, n / 2 + 1, v);
+        halves(v, out, n);
+        return;
+    }
+    int64_t last = (int64_t)floor((double)(end - 1) / width);
     for (int i = 0; i < n; i++) {
         double from = (double)(last - (n - 1) + i) * width;
         if (width < 1) {  // several columns per second: a slope from one value to the next
@@ -169,10 +214,10 @@ void history_live(series_t s, double now, double width, float *out, int n) {
     }
 }
 
-void history_minutes(series_t s, double unix_now, int minutes, float *avg, float *peak, int n) {
+static void minutes_from(series_t s, double unix_now, int minutes, float *avg, float *peak, int n, int first) {
     int64_t end = (int64_t)(unix_now / 60) + 1, start = end - minutes;
     double width = (double)minutes / n;
-    for (int i = 0; i < n; i++) {
+    for (int i = first; i < n; i++) {
         if (width < 1) {
             double at = (i + 0.5) * width - 0.5;
             int64_t k = (int64_t)floor(at);
@@ -194,14 +239,33 @@ void history_minutes(series_t s, double unix_now, int minutes, float *avg, float
     }
 }
 
+void history_minutes(series_t s, double unix_now, int minutes, float *avg, float *peak, int n) {
+    minutes_from(s, unix_now, minutes, avg, peak, n, 0);
+}
+
+void history_minutes_again(series_t s, double unix_now, int minutes, float *avg, float *peak, int n, history_stamp_t *stamp) {
+    history_stamp_t now = {(int64_t)(unix_now / 60), g_version, (int)s + 1, minutes, n};
+    int same = stamp->minute == now.minute && stamp->version == now.version && stamp->series == now.series && stamp->minutes == minutes && stamp->n == n;
+    // Only the minute in progress changes, and the columns that slope to it.
+    minutes_from(s, unix_now, minutes, avg, peak, n, same ? MAX(0, n - 2 - 2 * n / minutes) : 0);
+    *stamp = now;
+}
+
 double history_total(series_t s, double from_unix, double to_unix) {
-    double sum = 0;
-    int64_t to = (int64_t)(to_unix / 60);
-    for (int64_t k = MAX((int64_t)(from_unix / 60), to - HISTORY_MINUTES + 1); k <= to; k++) {
-        float peak, v = minute_at(s, k, &peak);
-        if (!isnan(v)) sum += v * (k == g_minute ? g_part[s].weight : 60);
+    // All but the minute in progress stays the same until that one is over.
+    static struct { int64_t from, to; uint32_t minute, version; double sum; } known[H_COUNT];
+    int64_t to = (int64_t)(to_unix / 60), from = MAX((int64_t)(from_unix / 60), to - HISTORY_MINUTES + 1);
+    if (known[s].from != from || known[s].to != to || known[s].minute != g_minute || known[s].version != g_version) {
+        double sum = 0;
+        for (int64_t k = from; k <= to; k++) {
+            float peak, v = k == g_minute ? NAN : minute_at(s, k, &peak);
+            if (!isnan(v)) sum += v * 60;
+        }
+        known[s].from = from, known[s].to = to, known[s].minute = g_minute, known[s].version = g_version;
+        known[s].sum = sum;
     }
-    return sum;
+    float peak, v = g_minute >= from && g_minute <= to ? minute_at(s, g_minute, &peak) : NAN;
+    return known[s].sum + (isnan(v) ? 0 : v * g_part[s].weight);
 }
 
 // ---- Who did it ------------------------------------------------------------------------

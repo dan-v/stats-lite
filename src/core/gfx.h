@@ -14,7 +14,10 @@ typedef struct {
     int stride;    // pixels per row
     int w, h;      // pixels
     float scale;   // pixels per point
+    uint64_t *print;  // not NULL: draw nothing, but add what would be drawn to this fingerprint
 } canvas_t;
+
+uint64_t gfx_mix(uint64_t print, const void *p, size_t n);  // adds n bytes
 
 // ---- Sheets ------------------------------------------------------------------------
 // One IOSurface holding several frames side by side. Drawing goes to a hidden frame and
@@ -29,6 +32,7 @@ typedef struct {
 int sheet_resize(sheet_t *s, float w, float h, float scale, int frames);  // 1: reallocated and blank
 void sheet_free(sheet_t *s);
 canvas_t sheet_begin(sheet_t *s);  // locks the surface; the frame shown longest ago
+canvas_t sheet_shown(const sheet_t *s, const canvas_t *back);  // the front frame, between begin and end
 void sheet_end(sheet_t *s);        // unlocks it and makes that frame the front one
 CGRect sheet_front(const sheet_t *s);  // the front frame as a contentsRect
 
@@ -65,9 +69,13 @@ void gfx_drop_caches(void);     // frees every cached line and glyph
 size_t gfx_cache_bytes(void);
 
 // ---- Shapes ------------------------------------------------------------------------
+// The same rectangle of another canvas of the same size and scale.
+void gfx_copy(const canvas_t *c, const canvas_t *from, float x, float y, float w, float h);
+void gfx_set(const canvas_t *c, float x, float y, float w, float h, color_t color);  // replaces what is there
 void gfx_clear(const canvas_t *c, float x, float y, float w, float h);
 void gfx_fill(const canvas_t *c, float x, float y, float w, float h, color_t color);
 void gfx_round(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color);
+void gfx_card(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color);  // on blank ground
 // Cuts what is already drawn to a rounded rectangle (its four corners are erased).
 void gfx_round_corners(const canvas_t *c, float x, float y, float w, float h, float radius);
 

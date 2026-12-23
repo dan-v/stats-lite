@@ -11,7 +11,7 @@ static canvas_t g_canvas;
 
 static int draw(view_t v) {
     g_state.page = v.page;
-    return panel_draw(&g_canvas, &v, &g_state, g_region);
+    return panel_draw(&g_canvas, &v, &g_state, g_region, NULL, NULL, NULL);
 }
 
 static int count(int n, region_kind_t kind) {
@@ -56,6 +56,34 @@ static void pointing_at_anything_works(void) {
     draw((view_t){.hover = R_CHART, .hover_x = -5});
     draw((view_t){.hover = R_CHART, .hover_x = 5000});
     CHECK(!panel_hit(g_region, n, -1, 5) && !panel_hit(g_region, n, 1, 1));
+}
+
+// Three frames in turns, as in the app: after any change each shows what a drawing from scratch shows.
+static void held_frames_are_complete(void) {
+    static panel_held_t held[3];
+    canvas_t frame[3];
+    size_t size = (size_t)g_canvas.stride * (size_t)g_canvas.h * 4;
+    for (int i = 0; i < 3; i++) frame[i] = g_canvas, frame[i].px = calloc(1, size);
+    state_t normal = g_state;
+    view_t v = {0};
+    srand(1);
+    for (int k = 0; k < 300; k++) {
+        snapshot_t *s = &g_state.snapshot;
+        if (rand() % 6 == 0) v.page = rand() % PAGE_COUNT, g_state.apps = demo_apps((usage_t)v.page, g_state.app, rand() % (APP_ROWS + 1));
+        if (rand() % 6 == 0) v.range = (range_t)(rand() % RANGE_COUNT);
+        if (rand() % 9 == 0) v.look = rand() % 4;
+        if (rand() % 2) v.hover = (region_kind_t)(rand() % 7), v.hover_index = rand() % 6, v.hover_x = (float)(rand() % 300);
+        if (rand() % 2) s->cpu = (float)(rand() % 100) / 100, s->core[rand() % s->cores] = s->cpu, s->mem_app += 1u << 24, s->net_in *= 1.1;
+        if (rand() % 9 == 0) s->mem_pressure = 1 + rand() % 4, s->accessories = rand() % (MAX_ACCESSORIES + 1), s->has_battery ^= 1;
+        if (rand() % 2) g_state.now += 1, g_state.unix_now += 1, history_add(H_CPU, g_state.now, g_state.unix_now, 1, s->cpu);
+        int at = k % 3, was = (k + 2) % 3;
+        region_t region[MAX_REGIONS];
+        int n = panel_draw(&frame[at], &v, &g_state, region, &held[at], &frame[was], &held[was]);
+        CHECK(draw(v) == n && !memcmp(region, g_region, (size_t)n * sizeof *region));
+        CHECK(!memcmp(frame[at].px, g_canvas.px, size));
+    }
+    for (int i = 0; i < 3; i++) free(frame[i].px);
+    g_state = normal;
 }
 
 static void extreme_machines(void) {
@@ -108,6 +136,7 @@ int main(void) {
     g_state.unix_now = DEMO_UNIX;
     RUN(every_page_in_every_look);
     RUN(pointing_at_anything_works);
+    RUN(held_frames_are_complete);
     RUN(extreme_machines);
     RUN(an_app_that_left_is_described_as_nothing);
     RUN(no_history_yet);
