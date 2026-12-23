@@ -282,7 +282,7 @@ static void mask_draw(const canvas_t *c, const mask_t *m, float pen_x, int pen_y
     int x = (int)floorf(pen_x + 0.5f) + m->x, y = pen_y + m->y;
     if (x < 0 || x >= c->w) return;
     block_t ink = solid(color);
-    int w = m->w, room = c->w - x, n = MIN(w, room), stride = c->stride, first = MAX(0, -y), end = MIN(m->h, c->h - y);
+    int w = m->w, room = c->w - x, n = MIN(w, room), stride = c->stride, first = MAX(0, c->top - y), end = MIN(m->h, c->h - y);
     uint32_t *d = c->px + (y + first) * stride + x;
     const uint8_t *cov = m->cov + first * w;
     if (is_gray(color)) for (int r = first; r < end; r++, d += stride, cov += w) cover(d, cov, n, ink, 1, room);
@@ -396,6 +396,13 @@ typedef struct { int x0, y0, x1, y1; } box_t;  // pixels, clipped to the canvas
 
 static box_t clip(const canvas_t *c, float x, float y, float w, float h) {
     return (box_t){MAX(0, px(x, c->scale)), MAX(0, px(y, c->scale)), MIN(c->w, px(x + w, c->scale)), MIN(c->h, px(y + h, c->scale))};
+}
+
+canvas_t gfx_rows(const canvas_t *c, float y, float h) {
+    canvas_t rows = *c;
+    rows.top = MAX(0, px(y, c->scale));
+    rows.h = MIN(c->h, px(y + h, c->scale));
+    return rows;
 }
 
 void gfx_copy(const canvas_t *c, const canvas_t *from, float x, float y, float w, float h) {

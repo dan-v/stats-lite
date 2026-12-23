@@ -68,6 +68,8 @@ static void held_frames_are_complete(void) {
     canvas_t frame[3], whole = g_canvas;
     size_t size = (size_t)g_canvas.stride * (size_t)g_canvas.h * 4;
     for (int i = 0; i < 3; i++) frame[i] = g_canvas, frame[i].px = calloc(1, size);
+    char tall[APP_NAME] = "A";  // with 20 accents on top of each other, which reach into the rows above
+    for (int i = 0; i < 20; i++) strlcat(tall, "\u0301", sizeof tall);
     state_t normal = g_state;
     view_t v = {0};
     srand(1);
@@ -79,6 +81,7 @@ static void held_frames_are_complete(void) {
         if (rand() % 2) v.hover = (region_kind_t)(rand() % 7), v.hover_index = v.hover == R_APP ? 500 + rand() % 9 : rand() % 6, v.hover_x = (float)(rand() % 300);
         if (rand() % 2) v.focus = (region_kind_t)(rand() % 7), v.focus_index = v.focus == R_APP ? 500 + rand() % 9 : rand() % 6;
         if (rand() % 9 == 0) g_canvas.h = (int)((PANEL_HEIGHT - (float)(rand() % 3 * 40)) * g_canvas.scale);
+        if (rand() % 4 == 0 && g_state.apps) strlcpy(g_state.app[rand() % g_state.apps].name, rand() % 2 ? "Plain" : tall, APP_NAME);
         g_state.page = rand() % 6 ? v.page : -1;  // the engine may be late
         if (rand() % 2) s->cpu = (float)(rand() % 100) / 100, s->core[rand() % s->cores] = s->cpu, s->mem_app += 1u << 24, s->net_in *= 1.1;
         if (rand() % 9 == 0) s->mem_pressure = 1 + rand() % 4, s->accessories = rand() % (MAX_ACCESSORIES + 1), s->has_battery ^= 1;

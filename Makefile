@@ -3,6 +3,8 @@
 #   make            build/StatsLite.app (release, ad-hoc signed)
 #   make dev        the same under a bundle ID of its own: other settings, history and login item
 #   make test       unit tests, under the address and undefined behavior sanitizers
+#   make threads    the engine and everybody around it, under the thread sanitizer
+#   make leaks      what the tests, the core on this Mac and the app leave behind (about 2 min)
 #   make pictures   docs/*.png, from invented data
 #   make check      our readings next to those of Apple's own tools (about a minute)
 #   make bench      what the core costs, without the app (about 90 s)
@@ -44,27 +46,44 @@ dev:
 
 # Every tests/test_x.c is a program of its own. The core is a library here, so a test that
 # brings its own version of a module (see test_apps.c) gets that instead of the real one.
-TESTS     := $(patsubst tests/%,%,$(basename $(wildcard tests/test_*.[cm])))
+TESTS     := $(patsubst tests/%,%,$(basename $(wildcard tests/test_*.[cm] tests/fuzz_*.c)))
+SANITIZE  ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
+TESTDIR   ?= build/tests
 TESTFLAGS := -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) -O1 -g -Wall -Wextra -Wno-unused-parameter \
-             -Wno-missing-field-initializers -fsanitize=address,undefined -fno-sanitize-recover=undefined
+             -Wno-missing-field-initializers $(SANITIZE)
 
-test: $(TESTS:%=build/tests/%.ok)
+test: $(TESTS:%=$(TESTDIR)/%.ok)
 
-build/tests/%.ok: build/tests/%
+tests: $(TESTS:%=$(TESTDIR)/%)
+
+threads:
+	$(MAKE) TESTDIR=build/threads SANITIZE=-fsanitize=thread build/threads/test_threads.ok build/threads/test_engine.ok
+
+leaks: all build/bench
+	$(MAKE) TESTDIR=build/plain SANITIZE= tests
+	@for t in $(TESTS:%=build/plain/%) "build/bench engine 1"; do \
+	    MallocStackLogging=1 leaks --atExit -- $$t >build/leaks.txt 2>&1 && echo "no leaks  $$t" || { cat build/leaks.txt; echo "LEAKS     $$t"; exit 1; }; \
+	done
+	tests/smoke.sh $(APP)
+
+$(TESTDIR)/%.ok: $(TESTDIR)/%
 	@out=$$($< 2>&1); code=$$?; printf '%-18s %s\n' $* "$$out"; [ $$code = 0 ] && touch $@
 
-build/tests/core/%.o: src/core/%.c src/core/*.h Makefile
+$(TESTDIR)/core/%.o: src/core/%.c src/core/*.h Makefile
 	@mkdir -p $(dir $@)
 	@clang $(TESTFLAGS) -c $< -o $@
 
-build/tests/libcore.a: $(CORE:src/core/%.c=build/tests/core/%.o)
+$(TESTDIR)/libcore.a: $(CORE:src/core/%.c=$(TESTDIR)/core/%.o)
 	@rm -f $@ && ar rc $@ $^ 2>/dev/null
 
-build/tests/test_preferences: tests/test_preferences.m src/app/Preferences.m build/tests/libcore.a tests/test.h
-	@clang $(TESTFLAGS) -fobjc-arc $< src/app/Preferences.m build/tests/libcore.a $(FRAMEWORKS) -o $@
+$(TESTDIR)/test_preferences: tests/test_preferences.m src/app/Preferences.m $(TESTDIR)/libcore.a tests/test.h
+	@clang $(TESTFLAGS) -fobjc-arc $< src/app/Preferences.m $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
-build/tests/test_%: tests/test_%.c build/tests/libcore.a tests/test.h tools/demo.c
-	@clang $(TESTFLAGS) $< tools/demo.c build/tests/libcore.a $(FRAMEWORKS) -o $@
+$(TESTDIR)/test_%: tests/test_%.c $(TESTDIR)/libcore.a tests/test.h tools/demo.c
+	@clang $(TESTFLAGS) $< tools/demo.c $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
+
+$(TESTDIR)/fuzz_%: tests/fuzz_%.c $(TESTDIR)/libcore.a tests/test.h tests/fuzz.h
+	@clang $(TESTFLAGS) $< $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
 .SECONDARY:
 
@@ -89,4 +108,4 @@ build/snapshot: tools/snapshot.c tools/demo.c $(CORE) src/core/*.h tools/demo.h 
 clean:
 	rm -rf build
 
-.PHONY: all install dev test check bench pictures clean
+.PHONY: all install dev test tests threads leaks check bench pictures clean

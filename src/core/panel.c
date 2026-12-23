@@ -77,16 +77,18 @@ enum { PART_TILE, PART_HEAD = PAGE_COUNT, PART_GRAPH = 2 * PAGE_COUNT, PART_HERO
 _Static_assert(PART_FOOTER < PANEL_PARTS, "more parts than fingerprints");
 
 static int part(draw_t *d, int id, int i, void (*draw)(draw_t *, int), float x, float y, float w, float h, color_t ground) {  // 1: drawn
+    // A name can hold characters far taller than a line. What they left in the part above or
+    // below would stay there.
+    const canvas_t *whole = d->c, inside = gfx_rows(whole, y, h);
     if (d->held) {
-        const float at[5] = {x, y, w, h, d->c->scale};
+        const float at[5] = {x, y, w, h, whole->scale};
         uint64_t print = gfx_mix(ground, at, sizeof at);
-        canvas_t blind = *d->c;
-        const canvas_t *real = d->c;
+        canvas_t blind = inside;
         int regions = d->regions, texts = g_texts;
         blind.print = &print;
         d->c = &blind;
         draw(d, i);
-        d->c = real;
+        d->c = whole;
         if (d->held->print[id] == print) return 0;
         d->held->print[id] = print;
         if (d->shown_held && d->shown_held->print[id] == print) {
@@ -98,7 +100,9 @@ static int part(draw_t *d, int id, int i, void (*draw)(draw_t *, int), float x, 
     }
     if (ground) gfx_set(d->c, x, y, w, h, ground);
     else gfx_clear(d->c, x, y, w, h);
+    d->c = &inside;
     draw(d, i);
+    d->c = whole;
     return 1;
 }
 

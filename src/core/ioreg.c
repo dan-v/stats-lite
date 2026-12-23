@@ -145,7 +145,7 @@ int ioreg_scan(const uint32_t *w, size_t count, const ioreg_key_t *keys, int n, 
             if (i + 2 > count) return -1;
             if (want >= 0) {
                 int64_t v = (int64_t)((uint64_t)w[i] | (uint64_t)w[i + 1] << 32);
-                out[want] = anywhere ? out[want] + v : v;
+                out[want] = anywhere ? (int64_t)((uint64_t)out[want] + (uint64_t)v) : v;  // damaged numbers may wrap
                 found++;
             }
             i += 2;

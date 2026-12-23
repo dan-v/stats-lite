@@ -12,6 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-26  # the SDK has to know the glass background
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -39,10 +40,59 @@ jobs:
           name: StatsLite
           path: StatsLite.zip
 
+      # The tests once more, without the sanitizers' libraries, for a Mac that has not built them.
+      - name: Pack the tests
+        run: |
+          make -j4 TESTDIR=build/plain SANITIZE= tests
+          tar -czf tests.tgz --exclude '*.dSYM' tests/smoke.sh build/plain/test_* build/plain/fuzz_*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: tests.tgz
+          retention-days: 1
+
+  # What was built above, on the oldest macOS GitHub has for Apple silicon.
+  older-macos:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Test
+        run: |
+          tar -xzf tests.tgz
+          failed=0
+          for t in build/plain/test_* build/plain/fuzz_*; do
+            echo "$t"
+            "$t" || failed=1
+          done
+          exit $failed
+
+      - name: Launch
+        run: |
+          ditto -x -k StatsLite.zip .
+          tests/smoke.sh "Stats Lite.app"
+
+  threads-and-leaks:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Threads
+        run: make -j4 threads
+
+      - name: Leaks
+        run: make -j4 leaks
+
   # The only job that may write to the repository, and only for a version tag.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, older-macos, threads-and-leaks]
     runs-on: ubuntu-latest
     permissions:
       contents: write

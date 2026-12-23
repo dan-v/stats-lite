@@ -15,6 +15,7 @@ typedef struct {
     int w, h;      // pixels
     float scale;   // pixels per point
     uint64_t *print;  // not NULL: draw nothing, but add what would be drawn to this fingerprint
+    int top;       // text is cut off above this row
 } canvas_t;
 
 uint64_t gfx_mix(uint64_t print, const void *p, size_t n);  // adds n bytes
@@ -69,6 +70,7 @@ void gfx_drop_caches(void);     // frees every cached line and glyph
 size_t gfx_cache_bytes(void);
 
 // ---- Shapes ------------------------------------------------------------------------
+canvas_t gfx_rows(const canvas_t *c, float y, float h);  // the same canvas, but nothing is drawn above or below these rows
 // The same rectangle of another canvas of the same size and scale.
 void gfx_copy(const canvas_t *c, const canvas_t *from, float x, float y, float w, float h);
 void gfx_set(const canvas_t *c, float x, float y, float w, float h, color_t color);  // replaces what is there

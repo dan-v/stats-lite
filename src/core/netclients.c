@@ -126,11 +126,13 @@ int net_clients(double now, net_client_t *out, int max) {
 
 void net_clients_close(void) {
     if (!g_manager) return;
+    manager_t manager = g_manager;
     dispatch_sync(g_queue, ^{
-        NS.destroy(g_manager);
+        NS.destroy(manager);
         g_manager = NULL;
     });
     dispatch_sync(g_queue, ^{  // after whatever was still on its way
+        CFRelease(manager);
         for (flow_t *f; (f = g_flows); free(f)) g_flows = f->next;
         g_started = 0;
     });

@@ -190,6 +190,15 @@ void history_add(series_t s, double now, double unix_now, double span, float v) 
         finish_minute();
         g_minute = minute;
     }
+    // With one reading a minute, a few milliseconds decide which minute it falls into. One that
+    // covers all of a minute that got none counts for that minute as well.
+    slot_t *before = &g_file->slot[(minute - 1) % HISTORY_MINUTES];
+    if (span > unix_now - minute * 60.0 + 59 && (before->minute != minute - 1 || isnan((float)before->avg[s]))) {
+        before = slot_for(minute - 1);
+        before->avg[s] = before->peak[s] = (half_t)(v / kUnit[s]);
+        g_file->seconds[(minute - 1) % HISTORY_MINUTES][s] = 60;
+        span -= 60;
+    }
     double weight = MAX(MIN(span, MAX_SECONDS), 0.001);
     g_part[s].peak = g_part[s].weight > 0 ? MAX(g_part[s].peak, v) : v;
     g_part[s].sum += v * weight;
