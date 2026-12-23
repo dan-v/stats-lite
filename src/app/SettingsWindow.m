@@ -13,7 +13,7 @@
 #define STYLES 240  // the column with the choices
 
 static NSPasteboardType const kRow = @"dev.statslite.row";
-static NSString *const kReleases = @"https://github.com/dan-v/stats-lite/releases";
+static NSString *const kReleases = @"https://github.com/dan-v/stats-lite/releases/latest";
 static NSString *const kNotificationSettings = @"x-apple.systempreferences:com.apple.Notifications-Settings.extension";
 
 static NSColor *color_of(metric_t m) {
@@ -192,7 +192,7 @@ static void say(NSTextField *note, NSString *text) {
     NSTextField *about = label([@"Version " stringByAppendingString:version ?: @"?"], NSFont.smallSystemFontSize, NSColor.secondaryLabelColor);
     NSButton *update = [NSButton buttonWithTitle:@"Check for Updates" target:self action:@selector(checkForUpdates)];
     NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:NSApp action:@selector(terminate:)];
-    update.toolTip = @"Opens the releases page in your browser";
+    update.toolTip = @"Opens the latest release in your browser";
     NSStackView *footer = [NSStackView stackViewWithViews:@[about, [NSView new], update, quit]];
     [footer.widthAnchor constraintEqualToConstant:WIDTH - 2 * MARGIN].active = YES;
 

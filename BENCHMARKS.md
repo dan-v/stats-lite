@@ -2,7 +2,7 @@
 
 Measured on a MacBook Pro with M1 Pro (10 cores, 16 GB), macOS 27.3.1, on 2026-12-23, while the machine was in normal use.
 
-The measure is **retired instructions** (`ri_instructions` of `proc_pid_rusage`), user and kernel. Unlike time and CPU percent they hardly depend on what else is running. Only the app's own process counts, for every app: what macOS does on its behalf elsewhere, such as putting the menu bar on the screen, is not in these numbers.
+The measure is **retired instructions** (`ri_instructions` of `proc_pid_rusage`), user and kernel. Unlike time and CPU percent they hardly depend on what else is running. Only the app's own process counts, for every app: what macOS does on its behalf elsewhere, such as putting the menu bar on the screen, is not in these numbers. M stands for a million, k for a thousand.
 
 ## Other apps
 
@@ -81,7 +81,7 @@ bench/compare.sh old.app new.app            # two builds of the app, in turns
 
 | Change | Result | Kept |
 |---|---|---|
-| Compare layouts without their unused bytes | 0.2 laid the item out again on nearly every update, 230 k each time on the main thread | yes |
+| Compare layouts without their unused bytes | before, the item was laid out again on nearly every update, 230 k each time on the main thread | yes |
 | Add the main menu with the settings window instead of at launch | setting it loads Writing Tools, SwiftUI and 400 more libraries; 13.7 to 11.8 MB | yes |
 | Read an idle GPU every other time | about 50 k/s less | yes |
 | Load UserNotifications and ServiceManagement when needed | AppKit has all but one of their libraries loaded already; no gain | no |

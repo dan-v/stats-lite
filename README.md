@@ -14,38 +14,58 @@ A menu bar system monitor for Apple silicon Macs that costs next to nothing to r
 
 <sub>On the Network page the pointer is on the graph, so the number shows that moment. Pictures drawn by the app's own code from invented data.</sub>
 
+## Install
+
+You need a Mac with Apple silicon and macOS 13 or later.
+
+1. Download `StatsLite.zip` from the [latest release](https://github.com/dan-v/stats-lite/releases/latest) and unzip it.
+2. Move `Stats Lite.app` to the Applications folder.
+3. Open it. macOS says that it cannot check the app, because it is not notarized by Apple. Close that message, but don't let it move the app to the Trash.
+4. Open System Settings → Privacy & Security, scroll down to Security and click **Open Anyway**. The button is there for about an hour after you tried to open the app. macOS asks once more, and for your password, and from then on this version opens like any other app.
+
+There is no window and no Dock icon: Stats Lite appears in the menu bar, with CPU, GPU and memory. If you don't see it:
+
+- **Open the app a second time.** That shows its settings, where you can turn tiles off or make them narrower. Next to a notch macOS hides what does not fit.
+- On macOS 26 and later, look under System Settings → Menu Bar → Allow in the Menu Bar.
+
+**To update,** quit Stats Lite, download the new version and replace the old app with it. Settings and history stay. macOS blocks each new version once, so repeat step 4. "Check for Updates" in the settings opens the latest release in your browser; the app itself never goes online. [CHANGELOG.md](CHANGELOG.md) says what is new, and what changes for somebody coming from 0.1.0.
+
+**To remove it,** turn off "Open at login", quit it and delete the app. Its history is in `~/Library/Application Support/dev.statslite.app`, and `defaults delete dev.statslite.app` forgets the settings.
+
+**To build it** you need Apple's Command Line Tools. Quit a running copy first, because this replaces the one in Applications:
+
+```sh
+git clone https://github.com/dan-v/stats-lite && cd stats-lite
+make install
+open "/Applications/Stats Lite.app"
+```
+
 ## Use
 
-- **Menu bar.** Every metric is a tile with a number, a graph, or both. The graph covers the last minutes of exactly the number above it. A tile's label gets a "!" and a warning color when something needs attention.
-- **Click a tile** for the panel, open on that metric: the number, its graph over 5 minutes, an hour, a day or a week, the facts behind it, and the apps that use the most. Point at the graph to read a moment, and to see who kept the CPU busy then.
-- **Each page lists apps**: by CPU, GPU, memory, network, disk and power. Click one to quit it or to show it in Finder.
-- **Keyboard.** Arrows turn pages, Tab moves on, Return presses, Esc closes, Cmd-comma opens the settings. VoiceOver reads everything.
-- **Right-click** the item for Settings: tiles and their order, an update every 1, 2 or 5 seconds, color or plain graphs, °C or °F, notifications, open at login.
-- **Notifications** are off until you turn them on: CPU busy for 5 minutes, memory running out, disk almost full, battery at 20%, Mac running hot.
+- **Menu bar.** Every metric is a tile: a number, a graph of the last few minutes, or both. Point at a tile for a sentence about it.
+- **Click a tile** for the panel, open on that metric: the number, its graph over 5 minutes, an hour, a day or a week, the facts behind it, and the apps that use the most. Point at the graph to read a moment. On the CPU page, over an hour or more, it also names the app that kept the CPU busy then.
+- **Click an app** in the panel to quit it or to show it in Finder.
+- **Right-click** the tiles for the settings: which tiles and in what order, an update every 1, 2 or 5 seconds (5 in Low Power Mode), color or plain graphs, °C or °F, notifications, open at login.
+- **Keyboard**, in the panel: the left and right arrows turn pages, up and down go through the apps, Tab moves on, Return presses, Esc closes, Cmd-comma opens the settings. Tiles, panel and settings have descriptions for VoiceOver.
 
-The app contains no networking code. "Check for Updates" opens the releases page in your browser.
+| Tile | Number | Below it |
+|---|---|---|
+| CPU, GPU | how busy, 100% is all cores | graph |
+| RAM | share of the memory in use | graph |
+| ↓ ↑ | network, bytes a second in and out: 84K, 1.2M | graph, with a second line for out |
+| SSD | share of the startup disk in use | bar |
+| PWR | watts the whole Mac uses | graph |
+| TMP | average temperature of the CPU cores | graph |
+| BAT | charge of the battery | bar |
+
+RAM, SSD and BAT get a "!" and a warning color when memory runs short, less than 10% of the disk is free (counting what macOS can clear by itself), or the battery is at 20% and not plugged in.
+
+**Notifications** are off until you turn them on in the settings: CPU above 90% for 5 minutes, memory running out, the disk almost full, battery at 20%, and macOS slowing the Mac down because it is hot. Click one to see the page it is about.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/panel-more-dark.png">
   <img src="docs/panel-more-light.png" width="1000" alt="The panel on its GPU, disk and power pages">
 </picture>
-
-## Install
-
-Requires macOS 13 or later on Apple silicon.
-
-Download `StatsLite.zip` from [Releases](https://github.com/dan-v/stats-lite/releases), unzip it and move `Stats Lite.app` to Applications. The app is not notarized, so macOS blocks the first launch: allow it under System Settings → Privacy & Security → Open Anyway.
-
-Coming from 0.1.0, the history starts anew. The clock and Bluetooth tiles are gone, and there is one update rate instead of one for each tile.
-
-To build it with the Xcode Command Line Tools:
-
-```sh
-make install
-open "/Applications/Stats Lite.app"
-```
-
-With an SDK older than macOS 26 the panel gets the older translucent background instead of glass.
 
 ## What it costs
 
@@ -84,9 +104,9 @@ tools/      the invented machine, and the pictures above
 ## Limits
 
 - Tested on macOS 27, and by CI on 26 and 15. It is built for 13 and 14 too, but was never tried there.
+- Built with an SDK older than macOS 26, the panel has the older translucent background instead of glass.
 - Apple silicon only. GPU, sensor, power and per-app network figures come from interfaces Apple does not document, and may need work for a new chip or macOS.
 - Processes of other users, the system's included, can only be read as part of the launchd job they belong to.
-- Next to a notch macOS hides items that do not fit. Opening the app again shows its settings, where you can make it narrower.
 - No fan control, no widgets, no remote monitoring.
 
 ## License

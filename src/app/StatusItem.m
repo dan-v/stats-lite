@@ -54,6 +54,7 @@
     sheet_t _sheet;
     strip_layout_t _layout;
     int _look;
+    BOOL _rebuilding;  // about to; only for the main thread
 }
 
 - (instancetype)init {
@@ -85,7 +86,12 @@
 // AppKit may call this while it is committing a transaction, which is no time to wait for
 // the engine's thread: that may be waiting to commit one itself.
 - (void)appearanceChanged {
-    dispatch_async(dispatch_get_main_queue(), ^{ [self rebuild]; });
+    if (_rebuilding) return;  // macOS changes it back and forth some 30 times at launch
+    _rebuilding = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_rebuilding = NO;
+        [self rebuild];
+    });
 }
 
 - (void)rebuild {

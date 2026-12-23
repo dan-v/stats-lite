@@ -183,11 +183,11 @@ void alert_text(alert_t kind, const snapshot_t *s, const char *top, float cores,
     case A_CPU:
         strlcpy(title, "The CPU has been busy for 5 minutes", 64);
         if (top[0]) snprintf(text, 128, "%s is using %.1f of %d cores.", top, (double)cores, s->cores);
-        else strlcpy(text, "Open the panel to see who uses it.", 128);
+        else strlcpy(text, "Click to see which apps use it.", 128);
         break;
     case A_MEMORY:
         strlcpy(title, "Memory is running out", 64);
-        strlcpy(text, "Apps may slow down. Open the panel to see who uses the most.", 128);
+        strlcpy(text, "Apps may slow down. Click to see which ones use the most.", 128);
         break;
     case A_DISK:
         fmt_bytes(a, (double)(s->disk_free + s->disk_purgeable));

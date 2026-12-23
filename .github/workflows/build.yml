@@ -22,6 +22,7 @@ jobs:
           v=${GITHUB_REF_NAME#v}
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $v" resources/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" resources/Info.plist
+          tools/changes.sh "$v" >/dev/null  # rather now than after all the tests
 
       - name: Build
         run: make
@@ -97,6 +98,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: StatsLite
@@ -105,4 +108,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" StatsLite.zip --title "Stats Lite $GITHUB_REF_NAME" --generate-notes
+        run: |
+          tools/changes.sh "${GITHUB_REF_NAME#v}" >notes.md
+          printf '\n%s\n' "This build is not notarized by Apple, so macOS blocks its first launch. The [README](https://github.com/$GITHUB_REPOSITORY#install) says how to open it." >>notes.md
+          gh release create "$GITHUB_REF_NAME" StatsLite.zip --verify-tag --title "Stats Lite $GITHUB_REF_NAME" --notes-file notes.md
