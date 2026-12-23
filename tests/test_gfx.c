@@ -118,6 +118,19 @@ static void text_is_measured_and_cut(void) {
     CHECK(gfx_cache_bytes() == 0);
 }
 
+static void measuring_adds_no_masks(void) {  // whichever ink the text has
+    static const color_t ink[] = {0xff000000, 0xffffffff};
+    for (int i = 0; i < 2; i++) {
+        gfx_drop_caches();
+        gfx_number(&g_canvas, F_BODY, 2, 20, ALIGN_LEFT, "42%", ink[i]);
+        gfx_text(&g_canvas, F_BODY, 2, 20, ALIGN_LEFT, 0, "now", ink[i]);
+        size_t bytes = gfx_cache_bytes();
+        CHECK(gfx_number_width(F_BODY, 2, "42%") > 0 && gfx_text_width(F_BODY, 2, "now") > 0);
+        CHECK(gfx_cache_bytes() == bytes);
+    }
+    gfx_drop_caches();
+}
+
 static void sheets_flip(void) {
     sheet_t s = {0};
     CHECK(!sheet_begin(&s).px);
@@ -144,6 +157,7 @@ int main(void) {
     RUN(levels);
     RUN(graphs);
     RUN(text_is_measured_and_cut);
+    RUN(measuring_adds_no_masks);
     RUN(sheets_flip);
     return report();
 }

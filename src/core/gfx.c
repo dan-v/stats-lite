@@ -303,6 +303,7 @@ static mask_t *g_glyph[2][F_COUNT][128];  // [light ink]
 static line_t g_line[LINE_SETS][LINE_WAYS];
 static uint32_t g_clock;
 static float g_scale;
+static int g_light = 1;  // the ink of the last text: measuring makes a mask, and with the other ink that would serve nothing else
 
 void gfx_drop_caches(void) {
     for (int i = 0; i < 2 * F_COUNT * 128; i++) mask_free(((mask_t **)g_glyph)[i]);
@@ -331,21 +332,24 @@ static mask_t *glyph(font_t f, unsigned char ch, int light) {
     return *slot;
 }
 
-static float number_width_px(font_t f, const char *s, int light) {
+static float number_width_px(font_t f, const char *s, int light) {  // both inks are equally wide
     float w = 0;
-    for (; *s; s++) w += glyph(f, (unsigned char)*s, light)->advance;
+    for (; *s; s++) {
+        const mask_t *other = g_glyph[!light][f][*s & 127];
+        w += (other ? other : glyph(f, (unsigned char)*s, light))->advance;
+    }
     return w;
 }
 
 float gfx_number_width(font_t f, float scale, const char *s) {
     use_scale(scale);
-    return number_width_px(f, s, 1) / scale;
+    return number_width_px(f, s, g_light) / scale;
 }
 
 void gfx_number(const canvas_t *c, font_t f, float x, float baseline, align_t a, const char *s, color_t color) {
     use_scale(c->scale);
+    int light = g_light = is_light(color), y = px(baseline, c->scale);
     if (c->print) { note(c, 1 + (int)a, AT(x, baseline, (float)f, 0), gfx_mix(0, s, strlen(s)), color); return; }
-    int light = is_light(color), y = px(baseline, c->scale);
     float pen = x * c->scale;
     if (a != ALIGN_LEFT) pen -= number_width_px(f, s, light) * (a == ALIGN_RIGHT ? 1 : 0.5f);
     for (; *s; s++) {
@@ -380,10 +384,11 @@ static const mask_t *line(font_t f, float scale, float max_w, const char *s, int
     return e->mask;
 }
 
-float gfx_text_width(font_t f, float scale, const char *s) { return line(f, scale, 0, s, 1)->advance / scale; }
+float gfx_text_width(font_t f, float scale, const char *s) { return line(f, scale, 0, s, g_light)->advance / scale; }
 
 float gfx_text(const canvas_t *c, font_t f, float x, float baseline, align_t a, float max_w, const char *s, color_t color) {
-    const mask_t *m = line(f, c->scale, max_w, s, is_light(color));
+    g_light = is_light(color);
+    const mask_t *m = line(f, c->scale, max_w, s, g_light);
     float pen = x * c->scale - m->advance * (a == ALIGN_RIGHT ? 1 : a == ALIGN_CENTER ? 0.5f : 0);
     // The mask's address will not do: another line may get it later.
     if (c->print) { note(c, 4, AT(pen, baseline, (float)f, max_w), gfx_mix(0, s, strlen(s)), color); return m->advance / c->scale; }

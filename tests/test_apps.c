@@ -7,7 +7,7 @@
 #include "test.h"
 
 typedef struct { pid_t pid; const char *name; int main; job_t job; use_t use; int reads, gone; } fake_t;
-static fake_t g_fake[64];
+static fake_t g_fake[80];
 static int g_fakes;
 
 static fake_t *who(pid_t pid) {
@@ -118,10 +118,12 @@ static void idle_ones_wait_for_their_turn(void) {
     CHECK(after - before == 32 * rounds / 8);
     CHECK(busy->reads == rounds + 2);
 
-    idle[5]->use.cpu += 6, busy->use.cpu += 2;  // load that nobody known explains: look at everybody
+    // Load that nobody known explains: ask one after the other, but only until it is found.
+    // (This used to demand that all 32 are read, which is what makes a sweep expensive.)
+    idle[5]->use.cpu += 6, busy->use.cpu += 2;
     CHECK(top(BY_CPU, 4) == 2);  // found, though as an average since it was last looked at
     for (int i = 0; i < 32; i++) after -= idle[i]->reads;
-    CHECK(after == -32);
+    CHECK(after == -10);  // the first six, and four whose turn it was
     idle[5]->use.cpu += 6, busy->use.cpu += 2;
     top(BY_CPU, 4);
     CHECK_STR(g_app[0].name, "Idle");
@@ -163,6 +165,90 @@ static void every_kind_of_use(void) {
     CHECK_NEAR(g_app[0].value, 0.3, 1e-5);
     g_net[0] = (net_client_t){20, 5, 7}, g_nets = 1;
     CHECK(top(BY_NETWORK, 0) == 1 && g_app[0].second == 7);
+}
+
+static int all_reads(void) {
+    int n = 0;
+    for (int i = 0; i < g_fakes; i++) n += g_fake[i].reads;
+    return n;
+}
+
+static void load_nobody_can_read_is_looked_for_twice(void) {
+    start();
+    fake_t *busy = add(8, "Busy", JOB_OWN);
+    for (int i = 0; i < 40; i++) add(40 + i, "Idle", JOB_OWN);
+    for (int i = 0; i < 3; i++) busy->use.cpu += 2, top(BY_CPU, 1);
+    int before = all_reads();
+    busy->use.cpu += 2, top(BY_CPU, 4);  // three cores of a process that we may not read
+    CHECK(all_reads() - before == 41);
+    busy->use.cpu += 2, top(BY_CPU, 4);
+    CHECK(all_reads() - before == 2 * 41);
+    before = all_reads();
+    for (int i = 0; i < 8; i++) busy->use.cpu += 2, top(BY_CPU, 4);
+    CHECK(all_reads() - before == 8 + 40);  // everybody idle has had one turn
+}
+
+static void who_follows_short_lived_ones_is_found(void) {
+    start();
+    fake_t *a = add(301, "A", JOB_OWN);  // its turn is not soon
+    for (int i = 0; i < 40; i++) add(40 + i, "Idle", JOB_OWN);
+    for (int i = 0; i < 5; i++) top(BY_CPU, 0);
+    top(BY_CPU, 4);  // whoever that was has left already
+    a->use.cpu += 8;
+    CHECK(top(BY_CPU, 4) == 1);
+    CHECK(!strcmp(g_app[0].name, "A"));
+}
+
+// The last one that was busy is asked first when load is missing.
+static void whoever_was_busy_lately_is_asked_first(void) {
+    start();
+    fake_t *late = add(110, "Late", JOB_OWN);
+    for (int i = 0; i < 40; i++) add(40 + i, "Idle", JOB_OWN);
+    top(BY_CPU, 0);
+    late->use.cpu += 4, top(BY_CPU, 2);
+    top(BY_CPU, 0);
+    int before = all_reads(), its = late->reads;
+    late->use.cpu += 4;
+    CHECK(top(BY_CPU, 2) == 1);
+    CHECK_STR(g_app[0].name, "Late");
+    CHECK(late->reads == its + 1 && all_reads() - before == 1 + 5);  // and those whose turn it was
+}
+
+static void memory_page_reads_its_rows(void) {
+    start();
+    fake_t *small[40], *big[8];
+    for (int i = 0; i < 40; i++) small[i] = add(40 + i, "Small", JOB_OWN), small[i]->use.memory = 1;
+    static const char *name[] = {"A", "B", "C", "D", "E", "F", "G", "H"};
+    for (int i = 0; i < 8; i++) big[i] = add(200 + i, name[i], JOB_OWN), big[i]->use.memory = 1e9 - i;
+    CHECK(top(BY_MEMORY, 0) == 8);
+    CHECK(all_reads() == 48);  // one full look
+    for (int i = 0; i < 8; i++) {
+        big[7]->use.memory += 1e6, small[3]->use.cpu += 20;
+        top(BY_MEMORY, 10);  // a busy process is of no interest here, and neither is missing load
+        CHECK_STR(g_app[0].name, "H");
+        CHECK_NEAR(g_app[0].value, 1e9 - 7 + 1e6 * (i + 1), 200);
+    }
+    CHECK(all_reads() == 48 + 8 * 8 + 40);
+    int before = all_reads();
+    top(BY_CPU, 10), top(BY_CPU, 10);  // rates need two looks at everybody again
+    CHECK(all_reads() == before + 2 * 48);
+}
+
+static void watts_are_there_after_switching(void) {
+    start();
+    fake_t *idle = add(41, "Idle", JOB_OWN);
+    idle->use.energy = 100;
+    for (int i = 0; i < 3; i++) top(BY_CPU, 0);
+    idle->use.energy += 1, top(BY_POWER, 0);
+    idle->use.energy += 1;
+    CHECK(top(BY_POWER, 0) == 1);
+    CHECK_NEAR(g_app[0].value, 0.5, 1e-5);
+    char name[APP_NAME];
+    float c;
+    apps_busiest(g_now + 1, 0, name, sizeof name, &c);  // the minute ends while the page is open
+    int rows = 0;
+    for (int i = 0; i < 8; i++) idle->use.energy += 1, rows = top(BY_POWER, 0);
+    CHECK(rows == 1);  // it had its turn once
 }
 
 static void busiest(float busy, const char *want, float cores) {
@@ -262,18 +348,217 @@ static void a_burst_on_the_disk_ends(void) {
     CHECK(shown <= 1);
 }
 
+static float g_cores;
+
+// What a look costs, in reads. minutes: since the previous one.
+static int look(double minutes, float busy, const char *want) {
+    char name[APP_NAME] = "";
+    int before = all_reads();
+    g_now += minutes * 60, g_cores = 0;
+    CHECK(apps_busiest(g_now, busy, name, sizeof name, &g_cores));
+    CHECK_STR(name, want);
+    return all_reads() - before;
+}
+
+static void take_stock(void) {
+    char name[APP_NAME] = "nobody";
+    float c = -1;
+    CHECK(!apps_busiest(g_now, 1, name, sizeof name, &c));
+    CHECK_STR(name, "nobody");
+}
+
+static void everybody_is_asked_only_if_it_could_matter(void) {
+    start();
+    fake_t *a = add(300, "A", JOB_OWN), *b = add(301, "B", JOB_OWN);
+    for (int i = 0; i < 40; i++) add(40 + i, "Idle", JOB_OWN);
+    take_stock();
+    a->use.cpu += 120, look(1, 2, "A");
+    a->use.cpu += 120;
+    CHECK(look(1, 3.9f, "A") <= 7);  // 114 seconds are missing, fewer than A has used
+    CHECK_NEAR(g_cores, 2, 1e-4);
+    a->use.cpu += 60, b->use.cpu += 120;
+    CHECK(look(1, 3, "B") == 42);
+}
+
+static void time_collected_over_minutes_is_not_from_the_last(void) {
+    start();
+    fake_t *a = add(300, "A", JOB_OWN), *slow = add(41, "Slow", JOB_OWN);
+    take_stock();
+    a->use.cpu += 120, look(1, 2, "A");
+    for (int i = 0; i < 5; i++) a->use.cpu += 120, slow->use.cpu += 2, look(1, 122.0f / 60, "A");
+    CHECK(slow->reads == 2);  // when taking stock, and when A was new
+    a->use.cpu += 9, slow->use.cpu += 2;  // it has collected 12 seconds, of which 8 could be new
+    look(1, 23.0f / 60, "A");
+    CHECK(slow->reads == 3);
+    CHECK_NEAR(g_cores, 9.0 / 60, 1e-4);
+}
+
+// Looks are 30 seconds to 5 minutes apart, and an answer is the average over all of it.
+static void any_span_is_averaged(void) {
+    static const double minutes[] = {0.5, 1, 2, 5};
+    for (int k = 0; k < 4; k++) {
+        double s = minutes[k] * 60;
+        start();
+        fake_t *a = add(300, "A", JOB_OWN), *late = add(41, "Late", JOB_OWN);
+        for (int i = 0; i < 40; i++) add(100 + i, "Idle", JOB_OWN);
+        take_stock();
+        for (int i = 0; i < 5; i++) {
+            a->use.cpu += 2 * s;
+            look(minutes[k], 2, "A");
+            CHECK_NEAR(g_cores, 2, 1e-3);
+        }
+        CHECK(late->reads == 2);
+        late->use.cpu += 1.5 * s;  // not read for four looks, or 20 minutes
+        look(minutes[k], 1.5f, "Late");
+        CHECK(g_cores > 0.95f && g_cores < 1.501f);
+        late->use.cpu += 1.5 * s;
+        look(minutes[k], 1.5f, "Late");
+        CHECK_NEAR(g_cores, 1.5, 1e-3);
+
+        g_now += s / 2, a->use.cpu += s / 2;  // the panel is opened in between, and closed again
+        apps_top(BY_CPU, g_now, 1, 0, g_app, 8);
+        for (int i = 0; i < 3; i++) top(BY_CPU, 1);
+        apps_pause();
+        a->use.cpu += s / 2;
+        look(minutes[k] / 2, (float)(s / (s + 6)), "A");
+        CHECK_NEAR(g_cores, s / (s + 6), 1e-3);
+    }
+}
+
+static void closing_starts_over(void) {
+    start();
+    fake_t *a = add(300, "A", JOB_OWN);
+    take_stock();
+    a->use.cpu += 60, look(1, 1, "A");
+    apps_close();
+    a->use.cpu += 5000, g_now += 60;
+    take_stock();
+    a->use.cpu += 300, look(5, 1, "A");
+    CHECK_NEAR(g_cores, 1, 1e-4);
+}
+
+// Nobody else is active, so there is little to go by.
+static void one_stuck_core_is_found(void) {
+    static const double minutes[] = {1, 5};
+    for (int k = 0; k < 2; k++)
+        for (int unreadable = 0; unreadable <= 6; unreadable += 3) {
+            double s = minutes[k] * 60;
+            start();
+            fake_t *small = add(300, "Small", JOB_OWN);
+            for (int i = 0; i < 40; i++) add(40 + i, i == 5 ? "Stuck" : "Idle", JOB_OWN);
+            fake_t *stuck = &g_fake[6];
+            take_stock();
+            for (int i = 0; i < 12; i++) small->use.cpu += 0.1 * s, look(minutes[k], 0.1f + (float)unreadable, "Small");
+            small->use.cpu += 0.1 * s, stuck->use.cpu += 0.7 * s;
+            look(minutes[k], 0.8f, "Stuck");
+            CHECK(g_cores > 0.25f && g_cores < 0.8f);
+            small->use.cpu += 0.1 * s, stuck->use.cpu += 0.7 * s;
+            look(minutes[k], 0.8f, "Stuck");
+            CHECK_NEAR(g_cores, 0.7, 1e-3);
+        }
+}
+
+// A process that waits for others uses nothing itself, but is asked every time.
+static void a_build_costs_no_full_looks(void) {
+    static const double minutes[] = {1, 5};
+    for (int k = 0; k < 2; k++) {
+        start();
+        fake_t *make = add(302, "make", JOB_OWN);
+        for (int i = 0; i < 40; i++) add(40 + i, "Idle", JOB_OWN);
+        take_stock();
+        for (int i = 0; i < 6; i++) {
+            make->use.children += 8 * 60 * minutes[k];
+            int reads = look(minutes[k], 8.2f, "make");
+            CHECK(i ? reads <= 7 : reads == 41);
+            CHECK_NEAR(g_cores, 8, 1e-3);
+        }
+    }
+}
+
+static void an_old_job_only_takes_stock_in_a_look(void) {
+    start();
+    fake_t *a = add(300, "A", JOB_OWN);
+    take_stock();
+    a->use.cpu += 60, look(1, 1, "A");
+    fake_t *job = add(50, "daemon", 77);
+    job->use.cpu = 5000, a->use.cpu += 60;
+    look(1, 2, "A");
+    CHECK_NEAR(g_cores, 1, 1e-4);
+    job->use.cpu += 90, a->use.cpu += 60;
+    look(1, 2.5f, "daemon");
+    CHECK_NEAR(g_cores, 1.5, 1e-4);
+}
+
+static void disk_rates_end_after_opening_the_page(void) {
+    start();
+    fake_t *a = add(12, "A", JOB_OWN);
+    for (int i = 0; i < 4; i++) top(BY_CPU, 0);
+    a->use.written += 4e6;  // seen by the page of the disk, or by nobody
+    int shown = 0;
+    for (int i = 0; i < 6; i++) shown += top(BY_DISK, 0);
+    CHECK(shown <= 1 && !top(BY_DISK, 0));
+}
+
+static void only_the_answer_after_a_sleep_is_lost(void) {
+    start();
+    fake_t *a = add(300, "A", JOB_OWN), *b = add(41, "B", JOB_OWN);
+    take_stock();
+    a->use.cpu += 60, look(1, 1, "A");
+    char name[APP_NAME];
+    float c;
+    a->use.cpu += 100, b->use.cpu += 5;
+    apps_busiest(g_now += 8 * 3600, 2, name, sizeof name, &c);  // with a load that is not the average
+    b->use.cpu += 60;
+    look(1, 1, "B");
+    CHECK_NEAR(g_cores, 1, 1e-3);
+}
+
 static void nothing_is_left_after_closing(void) {
     CHECK(apps_bytes() > 0);
     apps_close();
     CHECK(apps_bytes() == 0);
 }
 
+// The owner of a helper cannot be read, so its name comes up only after the rows were added up.
+static void a_name_may_come_last(void) {
+    for (int names = 60; names < 70; names++) {
+        start();
+        static char name[80][8];
+        for (int i = 0; i < names; i++) snprintf(name[i], sizeof name[i], "n%d", i), add(100 + i, name[i], JOB_OWN);
+        add(10, "Owner", JOB_NONE);
+        g_responsible = 10;
+        CHECK(top(BY_MEMORY, 0) == 8);
+        CHECK(g_app[0].pid == 100 + names - 1);
+        g_responsible = 0;
+    }
+}
+
+// The panel stays open while the Mac sleeps. Averages over a night make everybody look idle.
+static void rates_are_back_soon_after_a_sleep(void) {
+    start();
+    fake_t *a = add(301, "A", JOB_OWN);  // its turn is not soon
+    for (int i = 0; i < 40; i++) add(40 + i, "Idle", JOB_OWN);
+    for (int i = 0; i < 5; i++) a->use.cpu += 6, top(BY_CPU, 3);
+    g_now += 8 * 3600;
+    a->use.cpu += 6, top(BY_CPU, 3);
+    a->use.cpu += 6;
+    CHECK(top(BY_CPU, 3) == 1);
+    CHECK_NEAR(g_app[0].value, 3, 1e-3);
+}
+
 int main(void) {
+    RUN(rates_are_back_soon_after_a_sleep);
+    RUN(a_name_may_come_last);
     RUN(helpers_count_for_their_app);
     RUN(a_job_is_counted_once);
     RUN(newcomers_count_from_the_start);
     RUN(idle_ones_wait_for_their_turn);
     RUN(small_changes_on_a_busy_machine_cause_no_sweep);
+    RUN(load_nobody_can_read_is_looked_for_twice);
+    RUN(who_follows_short_lived_ones_is_found);
+    RUN(whoever_was_busy_lately_is_asked_first);
+    RUN(memory_page_reads_its_rows);
+    RUN(watts_are_there_after_switching);
     RUN(every_kind_of_use);
     RUN(an_old_job_does_not_count_at_once);
     RUN(a_helpers_row_stands_for_its_app);
@@ -281,6 +566,15 @@ int main(void) {
     RUN(exited_children_count_for_who_started_them);
     RUN(nobody_uses_more_than_the_whole_machine);
     RUN(a_burst_on_the_disk_ends);
+    RUN(everybody_is_asked_only_if_it_could_matter);
+    RUN(time_collected_over_minutes_is_not_from_the_last);
+    RUN(any_span_is_averaged);
+    RUN(closing_starts_over);
+    RUN(one_stuck_core_is_found);
+    RUN(a_build_costs_no_full_looks);
+    RUN(an_old_job_only_takes_stock_in_a_look);
+    RUN(disk_rates_end_after_opening_the_page);
+    RUN(only_the_answer_after_a_sleep_is_lost);
     RUN(nothing_is_left_after_closing);
     return report();
 }

@@ -18,6 +18,7 @@
 #define LONG_GAP 150         // seconds between two steps: the Mac has slept
 #define APPS_PERIOD 2       // seconds
 #define GPU_IDLE 0.03f
+#define CPU_JUMP 0.05f      // the GPU may have work as well
 #define SECOND_LOOK 0.25    // the first reading of a rate is only a start; do not make people wait for the second
 
 static os_unfair_lock g_lock = OS_UNFAIR_LOCK_INIT;
@@ -33,10 +34,15 @@ static schedule_t g_schedule;
 static double g_read[SRC_COUNT];  // when each source was last read, 0: never
 static int g_page = -1, g_heat;
 static unsigned g_alerts;         // the ones the user wants
-static int g_gpu_rested, g_disk_low;
+static int g_disk_low;
+static unsigned g_good;           // sources whose last reading returned something
+static double g_gpu_at;           // the last real reading, 0: never
+static int g_gpu_idle;            // how many of them in a row found nothing to do
+static float g_gpu_cpu;           // the lowest CPU load since then
 static double g_stepped;          // the previous step
 static double g_apps_at;
 static int g_apps_round;
+static double g_load, g_load_span;  // CPU time used since the last ranking, and the seconds that covers
 static alert_state_t g_alert[A_COUNT];
 static culprit_t g_culprit;       // when to ask who keeps the CPU busy
 
@@ -62,7 +68,8 @@ void engine_plan(const config_t *c, int visible, int page, int low_power, uint16
     for (int i = 0; i < c->tiles; i++) {
         metric_t m = c->tile[i].metric;
         if (m == M_BATTERY || m == M_DISK) continue;  // macOS tells us; and it changes slowly
-        at_least(&period[kSource[m]], m == M_TEMPERATURE ? MAX(beat, 5) : beat);
+        // The temperature is expensive and slow: from 5 seconds on, but never between two beats.
+        at_least(&period[kSource[m]], m == M_TEMPERATURE ? (beat + 4) / beat * beat : beat);
     }
     if (page < 0) return;
     // The panel shows every metric at the top, and one of them in detail.
@@ -84,9 +91,23 @@ void engine_plan(const config_t *c, int visible, int page, int low_power, uint16
 }
 
 // Asking for the GPU's load costs more than everything else the tiles need. While it has
-// nothing to do, every other beat will do.
-int engine_gpu_may_rest(float load, int period, double since_read) {
-    return period <= 5 && load < GPU_IDLE && since_read < 1.5 * period;
+// nothing to do, every second beat will do, then every third, then every fourth, but never
+// less than every 8 seconds unless that is less than two beats.
+int engine_gpu_may_rest(int idle, int period, double since_read) {
+    int beats = MIN(idle + 1, MAX(MIN(8 / MAX(period, 1), 4), 2));
+    return idle && period <= 5 && since_read < (beats - 0.5) * period;
+}
+
+static int gpu_may_rest(double now) {
+    const uint16_t *period = g_schedule.period;
+    int hint = period[SRC_CPU] <= period[SRC_GPU];  // without it, a longer rest would miss too much
+    return g_page < 0 && engine_gpu_may_rest(hint ? g_gpu_idle : MIN(g_gpu_idle, 1), period[SRC_GPU], now - g_gpu_at);
+}
+
+static void note_gpu(double now) {
+    g_gpu_at = now;
+    g_gpu_idle = g_latest.gpu < GPU_IDLE ? MIN(g_gpu_idle + 1, 3) : 0;
+    g_gpu_cpu = g_latest.cpu;
 }
 
 // With some slack, or a disk right at the limit would be asked for an estimate over and over.
@@ -102,6 +123,7 @@ static void replan(double now) {
         g_page = g_wish.page;
         g_apps_round = 0;
         g_apps_at = now;
+        g_load = g_load_span = 0;
         g_state.apps = g_state.apps_ready = 0;
     }
     g_alerts = g_state.config.alerts;
@@ -128,6 +150,8 @@ static void record(unsigned done, double now, double unix_now) {
 
 static int note_cpu(double now, double unix_now) {
     double span = g_read[SRC_CPU] > 0 ? now - g_read[SRC_CPU] : 1;
+    g_load += g_latest.cpu * g_latest.cores * span;
+    g_load_span += span;
     return culprit_reading(&g_culprit, now, unix_now, span, g_latest.cpu, g_latest.cores);
 }
 
@@ -201,6 +225,7 @@ static void watch(unsigned done, double now, double unix_now) {
 static void wake_up(void) {
     for (int i = 0; i < A_COUNT; i++) g_alert[i].since = 0;
     g_culprit = (culprit_t){0};
+    g_read[SRC_CPU] = 0;
 }
 
 double engine_step(double now, double unix_now) {
@@ -212,19 +237,27 @@ double engine_step(double now, double unix_now) {
 
     unsigned due = schedule_due(&g_schedule, now) | sampler_news();
     if (g_read[SRC_PURGEABLE] > 0 && now - g_read[SRC_PURGEABLE] < 500) due &= ~SOURCE(SRC_PURGEABLE);  // however often the page is opened
-    // A resting GPU keeps its last value, or its graph would have a gap at the end.
-    g_gpu_rested = !g_gpu_rested && g_page < 0 && due & SOURCE(SRC_GPU) && engine_gpu_may_rest(g_latest.gpu, g_schedule.period[SRC_GPU], now - g_read[SRC_GPU]);
-    if (g_gpu_rested) due &= ~SOURCE(SRC_GPU);
+    unsigned rest = gpu_may_rest(now) ? due & SOURCE(SRC_GPU) : 0;
+    due &= ~rest;
     int apps_due = g_page >= 0 && now >= g_apps_at;
     if (apps_due && g_apps_round == 1 && g_page == M_CPU) due |= SOURCE(SRC_CORES);
     unsigned done = due ? sampler_collect(due, now, &g_latest) : 0;
-    if (g_gpu_rested) due |= SOURCE(SRC_GPU), done |= SOURCE(SRC_GPU);
+    if (rest && g_latest.cpu > g_gpu_cpu + CPU_JUMP) due |= rest, done |= sampler_collect(rest, now, &g_latest);
+    g_gpu_cpu = MIN(g_gpu_cpu, g_latest.cpu);
+    if (done & SOURCE(SRC_GPU)) note_gpu(now);
+    g_good = (g_good & ~due) | done;
+    // A resting GPU keeps its last value, and so does the temperature between two readings, or
+    // their graphs would have a gap at the end.
+    if (g_schedule.period[SRC_CPU_TEMP] <= 10) rest |= SOURCE(SRC_CPU_TEMP);
+    done |= rest & ~due & g_good;
     int look = done & SOURCE(SRC_CPU) && note_cpu(now, unix_now);
 
     app_t app[APP_ROWS];
     int apps = 0;
     if (apps_due) {
-        apps = apps_top((usage_t)g_page, now, g_latest.cpu * (float)g_latest.cores, g_latest.gpu, app, APP_ROWS);
+        double busy = g_load_span > 0 ? g_load / g_load_span : g_latest.cpu * g_latest.cores;
+        apps = apps_top((usage_t)g_page, now, (float)busy, g_latest.gpu, app, APP_ROWS);
+        g_load = g_load_span = 0;
         g_apps_at = g_apps_round++ == 0 ? now + SECOND_LOOK : (floor(now / APPS_PERIOD) + 1) * APPS_PERIOD;
     }
 
@@ -241,7 +274,7 @@ double engine_step(double now, double unix_now) {
     }
     os_unfair_lock_unlock(&g_lock);
     for (int i = 0; i < SRC_COUNT; i++)
-        if (due & SOURCE(i)) g_read[i] = now;
+        if (done & SOURCE(i)) g_read[i] = now;  // without a value, the next one covers this time too
 
     if (look) attribute(now, unix_now);
     if (g_page < 0) g_culprit.asking ? apps_pause() : apps_close();
@@ -281,6 +314,7 @@ static void *run(void *unused) {
 }
 
 void engine_init(const config_t *c, const char *history_path, engine_events_t events) {
+    if (!g_wake) semaphore_create(mach_task_self(), &g_wake, SYNC_POLICY_FIFO, 0);  // before anybody can call in
     g_events = events;
     schedule_init(&g_schedule);
     sampler_init(&g_latest);
@@ -291,7 +325,6 @@ void engine_init(const config_t *c, const char *history_path, engine_events_t ev
 
 void engine_start(void) {
     pthread_t thread;
-    semaphore_create(mach_task_self(), &g_wake, SYNC_POLICY_FIFO, 0);
     pthread_create(&thread, NULL, run, NULL);
     pthread_detach(thread);
 }
@@ -321,8 +354,13 @@ void engine_configure(const config_t *c) {
     changed();
 }
 
+// macOS repeats itself, and what it repeats is not worth waking the thread for.
 void engine_watch(int visible, int page) {
     os_unfair_lock_lock(&g_lock);
+    if (g_wish.visible == visible && g_wish.page == page) {
+        os_unfair_lock_unlock(&g_lock);
+        return;
+    }
     g_wish.visible = visible;
     g_wish.page = page;
     changed();
@@ -330,6 +368,10 @@ void engine_watch(int visible, int page) {
 
 void engine_conditions(int low_power_mode, int heat) {
     os_unfair_lock_lock(&g_lock);
+    if (g_wish.low_power == low_power_mode && g_wish.heat == heat) {
+        os_unfair_lock_unlock(&g_lock);
+        return;
+    }
     g_wish.low_power = low_power_mode;
     g_wish.heat = heat;
     changed();

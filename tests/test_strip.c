@@ -76,6 +76,44 @@ static uint64_t picture(const sheet_t *s) {  // a hash of the front frame
     return h;
 }
 
+static uint32_t corner(const sheet_t *s, const strip_layout_t *l) {  // where the first tile's graph reaches 100% now
+    IOSurfaceLock(s->surface, kIOSurfaceLockReadOnly, NULL);
+    size_t x = (size_t)(sheet_front(s).origin.x * (double)IOSurfaceGetWidth(s->surface) + 0.5) + (size_t)((l->tile[0].x + l->tile[0].w) * s->scale) - 1;
+    uint32_t px = ((const uint32_t *)IOSurfaceGetBaseAddress(s->surface))[(size_t)(11.5f * s->scale) * IOSurfaceGetBytesPerRow(s->surface) / 4 + x];
+    IOSurfaceUnlock(s->surface, kIOSurfaceLockReadOnly, NULL);
+    return px;
+}
+
+// Changes far below a pixel do not count; the top of a graph and its gaps do.
+static void what_nobody_can_see_is_not_drawn(void) {
+    sheet_t s = {0};
+    strip_layout_t l = layout("memory:graph");
+    double now = DEMO_NOW;
+    history_open(NULL);
+    history_add(H_MEMORY, now, DEMO_UNIX, 400, 0.6f);
+    strip_reset(&s, &l, 2);
+    CHECK(draw(&s, &l, now));
+    for (int i = 0; i < 10; i++) {
+        history_add(H_MEMORY, now += 2, DEMO_UNIX, 2, 0.6f + 0.0004f * (float)(i % 3));
+        CHECK(!draw(&s, &l, now));
+    }
+    history_add(H_MEMORY, now += 2, DEMO_UNIX, 2, 0.62f);
+    CHECK(draw(&s, &l, now));
+
+    history_open(NULL);
+    history_add(H_MEMORY, now, DEMO_UNIX, 400, 1);
+    CHECK(draw(&s, &l, now));
+    uint32_t top = corner(&s, &l);
+    CHECK(top >> 24 > 250);
+    history_open(NULL);
+    history_add(H_MEMORY, now, DEMO_UNIX, 400, 0.99f);
+    CHECK(draw(&s, &l, now));
+    CHECK(corner(&s, &l) != top);
+    CHECK(draw(&s, &l, now + 20));  // nothing for so long
+    CHECK(corner(&s, &l) == 0);
+    sheet_free(&s);
+}
+
 // Each frame is only brought up to date where it differs, so drawing many updates must end
 // at the same picture as drawing the last one from scratch.
 static void updates_add_up_to_the_whole_picture(void) {
@@ -137,6 +175,7 @@ int main(void) {
     RUN(missing_hardware_has_no_tile);
     RUN(only_changes_are_drawn);
     RUN(updates_add_up_to_the_whole_picture);
+    RUN(what_nobody_can_see_is_not_drawn);
     RUN(full_is_shown_without_a_unit);
     RUN(an_icon_when_there_are_no_tiles);
     return report();

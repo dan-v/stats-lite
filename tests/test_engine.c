@@ -4,11 +4,14 @@
 #include "history.h"
 #include "test.h"
 
+#include <sys/param.h>
+
 static snapshot_t g_mac;          // what the next readings find
 static int g_reads[SRC_COUNT];
-static unsigned g_news;
+static unsigned g_news, g_silent;  // what macOS announces; what returns nothing
 static const char *g_busiest = "";
 static int g_app_calls, g_closed;
+static float g_app_busy;
 
 void sampler_init(snapshot_t *s) { *s = g_mac; }
 unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
@@ -17,11 +20,12 @@ unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
     int pressure = s->mem_pressure;
     *s = g_mac;
     if (!(sources & SOURCE(SRC_MEMORY))) s->mem_pressure = pressure;
-    return sources;
+    return sources & ~g_silent;
 }
 unsigned sampler_news(void) { unsigned n = g_news; g_news = 0; return n; }
 int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max) {
-    (void)now, (void)busy, (void)gpu, (void)max;
+    (void)now, (void)gpu, (void)max;
+    g_app_busy = busy;
     out[0] = (app_t){.name = "App", .value = (float)by};
     return ++g_app_calls % 2 == 0;  // finds nobody the first time, like the real one
 }
@@ -111,6 +115,11 @@ static void a_page_brings_its_own_sources(void) {
     config_parse_tiles(&config, "temperature:both");
     engine_plan(&config, 1, -1, 0, open);
     CHECK(open[SRC_CPU_TEMP] == 5 && open[SRC_CPU] == 30);
+    config.refresh = 2;
+    engine_plan(&config, 1, -1, 0, open);
+    CHECK(open[SRC_CPU_TEMP] == 6);  // with the others, not between them
+    engine_plan(&config, 1, -1, 1, open);
+    CHECK(open[SRC_CPU_TEMP] == 5);
 }
 
 static void the_panel_gets_its_apps_quickly(void) {
@@ -137,6 +146,26 @@ static void the_panel_gets_its_apps_quickly(void) {
     engine_watch(1, -1);
     run(3);
     CHECK(g_closed > 0);
+}
+
+// The CPU is read more often than the apps are ranked, whose rates cover the time in between.
+static void the_ranking_is_given_the_average_load(void) {
+    reset(0);
+    engine_watch(1, M_CPU);
+    run(3);
+    double sum = 0;
+    int calls = g_app_calls, ranked = 0;
+    for (int i = 0; ranked < 21; i++) {
+        g_mac.cpu = i % 2 ? 0.6f : 0.2f;
+        g_now += fmax(engine_step(g_now, UNIX + g_now), 0) + 0.001;
+        if (g_app_calls == calls) continue;
+        calls = g_app_calls;
+        if (ranked++) sum += (double)g_app_busy, CHECK(g_app_busy > 2.5f && g_app_busy < 5.5f);
+    }
+    CHECK_NEAR(sum / 20, 4, 0.3);
+    g_mac.cpu = 0.02f;
+    engine_watch(1, -1);
+    run(1);
 }
 
 static void news_is_read_at_once(void) {
@@ -206,12 +235,96 @@ static void alerts_fire_once_and_only_if_wanted(void) {
     engine_conditions(0, 0);
 }
 
-static void an_idle_gpu_is_read_every_other_beat(void) {
-    CHECK(engine_gpu_may_rest(0, 2, 2.0));
-    CHECK(!engine_gpu_may_rest(0, 2, 4.0));
-    CHECK(!engine_gpu_may_rest(0.2f, 2, 2.0));  // busy: every beat
-    CHECK(!engine_gpu_may_rest(0, 30, 30.0));   // rare enough already
-    CHECK(!engine_gpu_may_rest(0, 2, 1e9));     // never read so far
+static void an_idle_gpu_rests_longer_and_longer(void) {
+    static const struct { int idle, period, beats; } c[] = {
+        {0, 2, 1}, {1, 2, 2}, {2, 2, 3}, {3, 2, 4}, {9, 2, 4}, {1, 1, 2}, {3, 1, 4}, {1, 5, 2}, {3, 5, 2}, {3, 30, 1},
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        for (int beat = 1; beat < c[i].beats; beat++) {
+            CHECK(engine_gpu_may_rest(c[i].idle, c[i].period, beat * c[i].period + 0.1));
+            CHECK(engine_gpu_may_rest(c[i].idle, c[i].period, beat * c[i].period - 0.1));
+        }
+        CHECK(!engine_gpu_may_rest(c[i].idle, c[i].period, c[i].beats * c[i].period - 0.1));
+    }
+    CHECK(!engine_gpu_may_rest(3, 2, 1e9));  // never read so far
+}
+
+static int beats_to_gpu(void) {  // from one reading to the next
+    int beats = 0;
+    for (int before = g_reads[SRC_GPU]; g_reads[SRC_GPU] == before && beats < 20;) beats += run(1) > 0;
+    return beats;
+}
+
+static void show_tiles(const char *tiles) {
+    config_t c;
+    config_default(&c);
+    config_parse_tiles(&c, tiles);
+    c.alerts = 0;
+    engine_configure(&c);
+}
+
+static void the_gpu_is_read_when_it_may_have_work(void) {
+    reset(0);
+    g_mac.gpu = 0.5f;
+    beats_to_gpu();
+    CHECK(beats_to_gpu() == 1);
+    g_mac.gpu = 0;
+    CHECK(beats_to_gpu() == 1);  // finds it idle for the first time
+    for (int i = 2; i < 6; i++) CHECK(beats_to_gpu() == MIN(i, 4));
+    g_mac.cpu += 0.04f;
+    CHECK(beats_to_gpu() == 4);
+    g_mac.cpu += 0.06f;
+    CHECK(beats_to_gpu() == 1);
+    CHECK(beats_to_gpu() == 4);  // no more than one look at each jump
+    g_mac.cpu -= 0.1f;
+    CHECK(beats_to_gpu() == 4);
+    show_tiles("gpu:both");
+    run(1);
+    beats_to_gpu();
+    CHECK(beats_to_gpu() == 2);  // nobody watches the CPU
+    engine_watch(0, -1);
+    run(120);
+    engine_watch(1, -1);
+    CHECK(beats_to_gpu() == 1);  // what was true a minute ago is not repeated
+}
+
+static float column(series_t s, int back) {  // of a graph in the menu bar, 0: the newest
+    float v[8];
+    history_live(s, engine_lock()->now, 2, v, 8);
+    engine_unlock();
+    return v[7 - back];
+}
+
+static void graphs_end_in_a_value(void) {
+    g_mac.cpu_temp = 50;
+    for (int alone = 0; alone < 2; alone++) {
+        reset(0);
+        show_tiles(alone ? "gpu:both" : "cpu:both,gpu:both,temperature:both");
+        for (int i = 0; i < 20; i++) {
+            run(1);
+            CHECK(column(H_GPU, 0) == 0);
+            CHECK(alone || column(H_TEMPERATURE, 0) == 50);
+        }
+    }
+    show_tiles("cpu:both,temperature:both");
+    g_silent = SOURCE(SRC_CPU_TEMP);  // for good
+    run(20);
+    CHECK(isnan(column(H_TEMPERATURE, 0)));
+    g_silent = 0;
+}
+
+static void a_missing_value_is_made_up_for(void) {
+    reset(0);
+    show_tiles("cpu:both");
+    g_mac.cpu = 0.02f;
+    run(20);
+    g_silent = SOURCE(SRC_CPU);
+    run(1);
+    g_silent = 0;
+    g_mac.cpu = 0.04f;
+    run(1);
+    CHECK(column(H_CPU, 2) == 0.02f && column(H_CPU, 1) == 0.04f && column(H_CPU, 0) == 0.04f);
+    g_mac.cpu = 0.02f;
 }
 
 static void sleep_ends_what_went_on_before(void) {
@@ -257,7 +370,7 @@ static void a_resting_gpu_leaves_no_gap(void) {
     }
     int cpu = g_reads[SRC_CPU], gpu = g_reads[SRC_GPU];
     run(40);
-    CHECK_NEAR(g_reads[SRC_GPU] - gpu, (g_reads[SRC_CPU] - cpu) / 2.0, 1.1);
+    CHECK_NEAR(g_reads[SRC_GPU] - gpu, (g_reads[SRC_CPU] - cpu) / 4.0, 1.1);
 }
 
 static void one_stuck_program_is_named(void) {
@@ -345,7 +458,10 @@ int main(void) {
     RUN(a_busy_minute_is_attributed);
     RUN(the_alert_knows_who_after_a_steady_hour);
     RUN(alerts_fire_once_and_only_if_wanted);
-    RUN(an_idle_gpu_is_read_every_other_beat);
+    RUN(an_idle_gpu_rests_longer_and_longer);
+    RUN(the_gpu_is_read_when_it_may_have_work);
+    RUN(graphs_end_in_a_value);
+    RUN(a_missing_value_is_made_up_for);
     RUN(sleep_ends_what_went_on_before);
     RUN(a_filling_disk_is_asked_what_can_be_freed);
     RUN(a_resting_gpu_leaves_no_gap);
@@ -354,6 +470,7 @@ int main(void) {
     RUN(one_reading_is_not_memory_running_out);
     RUN(an_alert_switched_on_late_still_comes);
     RUN(a_disk_at_the_limit_is_asked_once);
+    RUN(the_ranking_is_given_the_average_load);
     engine_close();
     return report();
 }

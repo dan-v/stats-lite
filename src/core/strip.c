@@ -16,6 +16,7 @@
 #define GRAPH_TOP 11.5f
 #define GRAPH_HEIGHT 9.0f
 #define SECONDS_PER_COLUMN 2
+#define LEVEL_STEP 512  // of LEVEL_MAX: a seventh of a pixel on a Retina display
 #define MAX_TILE_COLUMNS 256
 #define MARGIN 5.0f
 #define GAP 10.0f
@@ -110,6 +111,12 @@ static void draw_picture(const canvas_t *c, const tile_t *t, const picture_t *p)
     if (p->line2) gfx_graph(c, t->x, GRAPH_TOP, t->w, GRAPH_HEIGHT, p->second, 1, p->line2, 0);
 }
 
+// What nobody can see is no reason to draw.
+static void levels(level_t *out, const float *v, int n, float full_scale) {
+    gfx_levels(out, v, n, full_scale);
+    for (int i = 0; i < n; i++) out[i] = out[i] >= LEVEL_MAX ? out[i] : out[i] & ~(LEVEL_STEP - 1);  // the top and gaps stay
+}
+
 static void describe(const tile_t *t, float scale, const config_t *c, const snapshot_t *s, double now, int look, face_t *out) {
     header_t *h = &out->header;
     picture_t *p = &out->picture;
@@ -145,9 +152,9 @@ static void describe(const tile_t *t, float scale, const config_t *c, const snap
     }
     float bottom = metric_floor(t->metric), range = metric_scale(t->metric, peak) - bottom;
     for (int j = 0; bottom != 0 && j < p->n; j++) v[0][j] -= bottom;
-    gfx_levels(p->first, v[0], p->n, range);
+    levels(p->first, v[0], p->n, range);
     if (count > 1) {
-        gfx_levels(p->second, v[1], p->n, range);
+        levels(p->second, v[1], p->n, range);
         p->line2 = k->ink2;
     }
 }
