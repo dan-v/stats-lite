@@ -131,7 +131,11 @@
         [[self.delegate menuForStatusItem:self] popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(button.bounds) + 4) inView:button];
         return;
     }
-    [self.delegate statusItem:self clickedMetric:[self metricAt:[button convertPoint:e.locationInWindow fromView:nil]]];
+    // The menu bar may belong to another process, and then the event only says that the button
+    // was hit, not where. The mouse knows, unless this was a press by keyboard or VoiceOver.
+    NSPoint mouse = NSEvent.mouseLocation;
+    NSPoint p = NSPointInRect(mouse, button.window.frame) ? [button.window convertPointFromScreen:mouse] : e.locationInWindow;
+    [self.delegate statusItem:self clickedMetric:[self metricAt:[button convertPoint:p fromView:nil]]];
 }
 
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)p userData:(void *)data {

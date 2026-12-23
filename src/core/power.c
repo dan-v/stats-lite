@@ -210,6 +210,14 @@ static void visit_accessory(snapshot_t *s, CFDictionaryRef d) {
     add_accessory(s, CFDictionaryGetValue(d, CFSTR(kIOPSNameKey)), level(d));
 }
 
+static int registry_number(io_registry_entry_t entry, CFStringRef key) {  // 0: not there
+    int n = 0;
+    CFTypeRef v = IORegistryEntryCreateCFProperty(entry, key, NULL, 0);
+    if (v && CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue(v, kCFNumberIntType, &n);
+    if (v) CFRelease(v);
+    return n;
+}
+
 int power_detail(snapshot_t *s) {
     s->accessories = 0;
     each_source(s, visit_accessory);
@@ -233,10 +241,9 @@ int power_detail(snapshot_t *s) {
         static const ioreg_key_t keys[] = {IOREG_KEY("DesignCapacity"), IOREG_KEY("NominalChargeCapacity")};
         int64_t capacity[2] = {0};
         ioreg_numbers(battery, "BatteryData", keys, 2, capacity);
+        if (!capacity[1]) capacity[1] = registry_number(battery, CFSTR("NominalChargeCapacity"));  // where depends on the version of macOS
         s->battery_health = capacity[0] > 0 ? fminf((float)capacity[1] / (float)capacity[0], 1) : 0;
-        CFTypeRef cycles = IORegistryEntryCreateCFProperty(battery, CFSTR("CycleCount"), NULL, 0);
-        if (cycles && CFGetTypeID(cycles) == CFNumberGetTypeID()) CFNumberGetValue(cycles, kCFNumberIntType, &s->battery_cycles);
-        if (cycles) CFRelease(cycles);
+        s->battery_cycles = registry_number(battery, CFSTR("CycleCount"));
         IOObjectRelease(battery);
     }
     CFDictionaryRef adapter = IOPSCopyExternalPowerAdapterDetails();

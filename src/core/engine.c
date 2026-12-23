@@ -31,6 +31,7 @@ static snapshot_t g_latest;
 static schedule_t g_schedule;
 static double g_read[SRC_COUNT];  // when each source was last read, 0: never
 static int g_page = -1, g_heat;
+static unsigned g_alerts;         // the ones the user wants
 static double g_apps_at;
 static int g_apps_round;
 static alert_state_t g_alert[A_COUNT];
@@ -94,6 +95,7 @@ static void replan(double now) {
         g_apps_at = now;
         g_state.apps = g_state.apps_ready = 0;
     }
+    g_alerts = g_state.config.alerts;
     g_state.page = g_page;
     g_state.heat = g_heat = g_wish.heat;
     g_wish.changed = 0;
@@ -182,7 +184,7 @@ static void watch(double now, double unix_now) {
     };
     for (int i = 0; i < A_COUNT; i++) {
         if (!alert_update(&g_alert[i], rule[i].on, rule[i].off, rule[i].hold, now)) continue;
-        if (!g_events.alert || !(g_state.config.alerts & 1u << i)) continue;
+        if (!g_events.alert || !(g_alerts & 1u << i)) continue;
         char title[64], text[128], top[APP_NAME] = "";
         float cores = 0;
         if (i == A_CPU) history_top(unix_now - 300, unix_now, top, sizeof top, &cores);

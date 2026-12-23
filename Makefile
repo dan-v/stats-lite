@@ -1,18 +1,15 @@
-# Stats Lite — build with the Command Line Tools only (no Xcode project).
+# Stats Lite: builds with the Command Line Tools only (no Xcode project).
 #
-# Work in progress: the core in src/core is new, but src/app/main.m and tests/test_core.c are
-# still the ones for the old core. Until they are replaced `make` and `make test` fail; use
-# `make scratch`, which builds the programs in tools/scratch against the new core.
-#
-#   make            build build/StatsLite.app (release, ad-hoc signed)
-#   make run        build and launch
-#   make test       unit tests for the C core
-#   make bench      benchmark against the original (see bench/)
+#   make            build/StatsLite.app (release, ad-hoc signed)
+#   make dev        the same under a bundle ID of its own: other settings, history and login item
+#   make test       unit tests, under the address and undefined behavior sanitizers
+#   make scratch    the programs in tools/scratch
 BUILD    ?= build
 APP      := $(BUILD)/StatsLite.app
 BIN      := $(APP)/Contents/MacOS/StatsLite
 CORE     := $(wildcard src/core/*.c)
 APPSRC   := $(wildcard src/app/*.m)
+BUNDLE_ID ?= dev.statslite.app
 ARCH     ?= arm64
 STRIP    ?= strip -x
 MINOS    := 13.0
@@ -32,10 +29,11 @@ $(BIN): $(CORE) $(APPSRC) src/core/*.h Makefile
 
 $(APP): $(BIN) resources/Info.plist
 	cp resources/Info.plist $(APP)/Contents/Info.plist
+	plutil -replace CFBundleIdentifier -string $(BUNDLE_ID) $(APP)/Contents/Info.plist
 	codesign --force --sign - --options runtime $(APP)
 
-run: $(APP)
-	-pkill -x StatsLite; open $(APP)
+dev:
+	$(MAKE) BUILD=build/dev BUNDLE_ID=dev.statslite.dev
 
 test: build/test_core
 	./build/test_core
@@ -51,4 +49,4 @@ scratch:
 clean:
 	rm -rf build
 
-.PHONY: all run test scratch clean
+.PHONY: all dev test scratch clean
