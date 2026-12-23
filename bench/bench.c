@@ -50,7 +50,7 @@ static void sources(void) {
     for (int i = 0; i < SRC_COUNT; i++) {
         if (!name[i]) continue;  // the estimate of purgeable space happens in the background
         sampler_collect(SOURCE(i), meter_clock(), &s);
-        COST(name[i], usleep(2000); sampler_collect(SOURCE(i), meter_clock(), &s));
+        COST(name[i], sampler_collect(SOURCE(i), meter_clock(), &s));
     }
 }
 

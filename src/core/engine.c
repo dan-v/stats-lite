@@ -211,6 +211,7 @@ double engine_step(double now, double unix_now) {
     os_unfair_lock_unlock(&g_lock);
 
     unsigned due = schedule_due(&g_schedule, now) | sampler_news();
+    if (g_read[SRC_PURGEABLE] > 0 && now - g_read[SRC_PURGEABLE] < 500) due &= ~SOURCE(SRC_PURGEABLE);  // however often the page is opened
     // A resting GPU keeps its last value, or its graph would have a gap at the end.
     g_gpu_rested = !g_gpu_rested && g_page < 0 && due & SOURCE(SRC_GPU) && engine_gpu_may_rest(g_latest.gpu, g_schedule.period[SRC_GPU], now - g_read[SRC_GPU]);
     if (g_gpu_rested) due &= ~SOURCE(SRC_GPU);

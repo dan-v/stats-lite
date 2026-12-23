@@ -325,6 +325,8 @@ static void a_disk_at_the_limit_is_asked_once(void) {  // the estimate is expens
     for (int i = 0; i < 30; i++) g_mac.disk_free = i & 1 ? 13 : 11, run(2);
     CHECK(g_reads[SRC_PURGEABLE] == 1);
     g_mac.disk_free = 50;
+    for (int i = 0; i < 10; i++) engine_watch(1, i & 1 ? M_DISK : M_CPU), run(5);  // nor for every visit
+    CHECK(g_reads[SRC_PURGEABLE] == 1);
     engine_watch(1, -1);
     run(120);
 }
