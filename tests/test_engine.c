@@ -159,6 +159,22 @@ static void a_busy_minute_is_attributed(void) {
     g_busiest = "";
 }
 
+static void the_alert_knows_who_after_a_steady_hour(void) {
+    for (int wait = 0; wait < 300; wait += 50) {  // whatever time has passed since the last look
+        reset(1u << A_CPU);
+        g_busiest = "Export";
+        g_mac.cpu = 0.88f;
+        run(3600 + wait);
+        g_mac.cpu = 1;
+        run(500);
+        CHECK(g_alerts[A_CPU] == 1);
+        CHECK(!strncmp(g_text, "Export is using ", 16));
+        g_mac.cpu = 0.02f;
+        g_busiest = "";
+        run(900);
+    }
+}
+
 static void alerts_fire_once_and_only_if_wanted(void) {
     reset(1u << A_CPU | 1u << A_BATTERY | 1u << A_HEAT);
     g_mac.mem_pressure = 4;  // nobody asked for this one
@@ -281,6 +297,7 @@ int main(void) {
     RUN(the_panel_gets_its_apps_quickly);
     RUN(news_is_read_at_once);
     RUN(a_busy_minute_is_attributed);
+    RUN(the_alert_knows_who_after_a_steady_hour);
     RUN(alerts_fire_once_and_only_if_wanted);
     RUN(an_idle_gpu_is_read_every_other_beat);
     RUN(sleep_ends_what_went_on_before);

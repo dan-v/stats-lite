@@ -156,13 +156,9 @@ static int number(CFDictionaryRef d, CFStringRef key, int fallback) {
     return n;
 }
 
-static int is(CFDictionaryRef d, const char *key, const char *value) {
-    CFStringRef k = CFStringCreateWithCString(NULL, key, kCFStringEncodingUTF8), want = CFStringCreateWithCString(NULL, value, kCFStringEncodingUTF8);
-    CFTypeRef v = CFDictionaryGetValue(d, k);
-    int same = v && CFEqual(v, want);
-    CFRelease(k);
-    CFRelease(want);
-    return same;
+static int is(CFDictionaryRef d, CFStringRef key, CFStringRef value) {
+    CFTypeRef v = CFDictionaryGetValue(d, key);
+    return v && CFEqual(v, value);
 }
 
 static void each_source(snapshot_t *s, void (*visit)(snapshot_t *, CFDictionaryRef)) {
@@ -182,12 +178,12 @@ static float level(CFDictionaryRef d) {
 }
 
 static void visit_internal(snapshot_t *s, CFDictionaryRef d) {
-    if (!is(d, kIOPSTypeKey, kIOPSInternalBatteryType) || level(d) < 0) return;
+    if (!is(d, CFSTR(kIOPSTypeKey), CFSTR(kIOPSInternalBatteryType)) || level(d) < 0) return;
     CFTypeRef charging = CFDictionaryGetValue(d, CFSTR(kIOPSIsChargingKey));
     s->has_battery = 1;
     s->battery = level(d);
     s->charging = charging == kCFBooleanTrue;
-    s->plugged_in = is(d, kIOPSPowerSourceStateKey, kIOPSACPowerValue);
+    s->plugged_in = is(d, CFSTR(kIOPSPowerSourceStateKey), CFSTR(kIOPSACPowerValue));
     s->battery_minutes = s->charging ? number(d, CFSTR(kIOPSTimeToFullChargeKey), -1) : s->plugged_in ? -1 : number(d, CFSTR(kIOPSTimeToEmptyKey), -1);
 }
 
@@ -208,7 +204,7 @@ static void add_accessory(snapshot_t *s, CFTypeRef name, float charge) {
 }
 
 static void visit_accessory(snapshot_t *s, CFDictionaryRef d) {
-    if (is(d, kIOPSTypeKey, kIOPSInternalBatteryType) || is(d, kIOPSTypeKey, kIOPSUPSType)) return;
+    if (is(d, CFSTR(kIOPSTypeKey), CFSTR(kIOPSInternalBatteryType)) || is(d, CFSTR(kIOPSTypeKey), CFSTR(kIOPSUPSType))) return;
     add_accessory(s, CFDictionaryGetValue(d, CFSTR(kIOPSNameKey)), level(d));
 }
 
@@ -248,8 +244,5 @@ int power_detail(snapshot_t *s) {
         s->battery_cycles = registry_number(battery, CFSTR("CycleCount"));
         IOObjectRelease(battery);
     }
-    CFDictionaryRef adapter = IOPSCopyExternalPowerAdapterDetails();
-    s->adapter_watts = adapter ? number(adapter, CFSTR(kIOPSPowerAdapterWattsKey), 0) : 0;
-    if (adapter) CFRelease(adapter);
     return 1;
 }

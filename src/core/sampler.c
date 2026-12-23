@@ -7,7 +7,6 @@
 #include <IOKit/IOKitLib.h>
 #include <SystemConfiguration/SystemConfiguration.h>
 #include <dispatch/dispatch.h>
-#include <fcntl.h>
 #include <mach/mach.h>
 #include <net/if.h>
 #include <net/if_mib.h>
@@ -122,9 +121,6 @@ static int read_cores(double now, snapshot_t *s) {
         if (shares(&t[i], &last[i], &user, &system) && ok) s->core[i] = user + system;
     last_t = now;
     vm_deallocate(mach_task_self(), (vm_address_t)info, size * sizeof(integer_t));
-    double load = 0;
-    getloadavg(&load, 1);
-    s->load = (float)load;
     return ok;
 }
 
@@ -293,9 +289,6 @@ void sampler_init(snapshot_t *s) {
     g_gpu = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOAccelerator"));
     s->has_gpu = g_gpu != 0;
     read_sysctl("hw.memsize", &s->mem_total, sizeof s->mem_total);
-    struct timeval boot = {0};
-    read_sysctl("kern.boottime", &boot, sizeof boot);
-    s->boot_time = boot.tv_sec;
 }
 
 unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {

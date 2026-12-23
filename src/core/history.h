@@ -40,4 +40,7 @@ double history_total(series_t s, double from_unix, double to_unix);
 
 // The app that used the most CPU in a minute, and how many cores it kept busy.
 void history_set_top(double unix_time, const char *name, float cores);
+
+// The app that used the most over a span, as far as minutes have one, and how many cores it
+// kept busy in the minutes that were its own.
 int history_top(double from_unix, double to_unix, char *name, size_t cap, float *cores);  // 0: none known

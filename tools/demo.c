@@ -8,7 +8,7 @@
 
 void demo_snapshot(snapshot_t *s) {
     *s = (snapshot_t){
-        .cpu = 0.39f, .cpu_user = 0.28f, .cpu_system = 0.11f, .load = 5.42f, .cores = 14, .clusters = 2,
+        .cpu = 0.39f, .cpu_user = 0.28f, .cpu_system = 0.11f, .cores = 14, .clusters = 2,
         .cluster_name = {"Performance", "Efficiency"},
         .has_gpu = 1, .gpu = 0.12f, .gpu_memory = 1900ull << 20,
         .mem_total = 36ull << 30, .mem_used = 23100ull << 20, .mem_app = 13900ull << 20, .mem_wired = 4300ull << 20,
@@ -18,7 +18,6 @@ void demo_snapshot(snapshot_t *s) {
         .watts = 18.3f, .cpu_temp = 62, .gpu_temp = 54, .fans = 2, .fan_rpm = {1350, 1455},
         .has_battery = 1, .battery = 0.82f, .battery_minutes = 312, .battery_health = 0.94f, .battery_cycles = 214,
         .accessories = 2, .accessory = {{"Magic Trackpad", 0.76f}, {"AirPods Pro", 0.45f}},
-        .boot_time = (int64_t)DEMO_UNIX - 3 * 86400 - 4 * 3600 - 700,
     };
     for (int i = 0; i < s->cores; i++) {
         static const float use[] = {0.82f, 0.64f, 0.71f, 0.35f, 0.28f, 0.44f, 0.19f, 0.09f, 0.31f, 0.12f, 0.58f, 0.49f, 0.41f, 0.33f};

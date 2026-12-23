@@ -1,5 +1,6 @@
 #include "engine.h"
 
+#include "culprit.h"
 #include "format.h"
 #include "history.h"
 #include "metric.h"
@@ -14,10 +15,6 @@
 #include <sys/param.h>
 #include <time.h>
 
-#define BUSY 0.15f          // of all cores; from here on we want to know who it is
-#define QUIET 0.10f
-#define STUCK 0.8f          // cores; as much as one busy program, which matters if it goes on
-#define STUCK_SECONDS 300
 #define LONG_GAP 150         // seconds between two steps: the Mac has slept
 #define APPS_PERIOD 2       // seconds
 #define GPU_IDLE 0.03f
@@ -41,11 +38,7 @@ static double g_stepped;          // the previous step
 static double g_apps_at;
 static int g_apps_round;
 static alert_state_t g_alert[A_COUNT];
-static float g_cpu;               // smoothed over half a minute
-static double g_calm;             // when it was last less than one busy program
-static double g_busy;             // seconds of CPU used since g_busy_since
-static double g_busy_since;
-static int64_t g_asked;           // minute in which we last asked who that was, 0: not asking
+static culprit_t g_culprit;       // when to ask who keeps the CPU busy
 
 // ---- What to read, and how often -----------------------------------------------------
 static const uint8_t kSource[M_COUNT] = {
@@ -132,32 +125,20 @@ static void record(unsigned done, double now, double unix_now) {
     }
 }
 
-static void note_cpu(double now) {
+static int note_cpu(double now, double unix_now) {
     double span = g_read[SRC_CPU] > 0 ? now - g_read[SRC_CPU] : 1;
-    g_cpu += (g_latest.cpu - g_cpu) * (float)(1 - exp(-span / 30));
-    if (g_cpu * (float)g_latest.cores < STUCK) g_calm = now;
-    g_busy += g_latest.cpu * g_latest.cores * MIN(span, LONG_GAP);
+    return culprit_reading(&g_culprit, now, unix_now, span, g_latest.cpu, g_latest.cores);
 }
 
-// While the machine is busy, or one program has been for minutes, ask once a minute who it
-// was, for the graph's captions.
+// Asks who it was, for the graph's captions.
 static void attribute(double now, double unix_now) {
     char name[APP_NAME];
-    float cores;
-    int64_t minute = (int64_t)(unix_now / 60);
-    int stuck = now - g_calm >= STUCK_SECONDS;
-    if (!g_asked && g_cpu < BUSY && !stuck) return;
-    if (g_asked == minute) return;
-    double dt = now - g_busy_since;
-    int known = apps_busiest(now, (float)(g_busy / MAX(dt, 0.1)), name, sizeof name, &cores) && g_asked;
-    if (known) {  // the minute that has just ended
-        os_unfair_lock_lock(&g_lock);
-        history_set_top(unix_now - 60, name, cores);
-        os_unfair_lock_unlock(&g_lock);
-    }
-    g_busy = 0;
-    g_busy_since = now;
-    g_asked = g_cpu < QUIET && !stuck ? 0 : minute;
+    float cores = 0;
+    if (!apps_busiest(now, culprit_busy(&g_culprit, now), name, sizeof name, &cores)) name[0] = 0;
+    int minutes = culprit_answer(&g_culprit, now, unix_now, name, &cores);
+    os_unfair_lock_lock(&g_lock);
+    for (int i = 1; i <= minutes; i++) history_set_top(unix_now - 60 * i, name, cores);
+    os_unfair_lock_unlock(&g_lock);
 }
 
 // ---- Alerts --------------------------------------------------------------------------
@@ -195,7 +176,7 @@ static void watch(unsigned done, double now, double unix_now) {
     double free = s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / (double)s->disk_total : 1;
     // A rule waits for its reading. The disk's waits for the first estimate of what can be freed, too.
     const struct { int on, off; double hold; unsigned source; } rule[A_COUNT] = {
-        [A_CPU] = {g_cpu > 0.9f, g_cpu < 0.7f, 300, SOURCE(SRC_CPU)},
+        [A_CPU] = {g_culprit.cpu > 0.9f, g_culprit.cpu < 0.7f, 300, SOURCE(SRC_CPU)},
         [A_MEMORY] = {s->mem_pressure >= 4, s->mem_pressure < 2, 10, SOURCE(SRC_MEMORY)},
         [A_DISK] = {free < 0.1 && g_read[SRC_PURGEABLE] > 0, free > 0.12, 120, SOURCE(SRC_DISK_SPACE)},
         [A_BATTERY] = {s->has_battery && !s->plugged_in && s->battery <= 0.2f, s->plugged_in || s->battery > 0.25f, 0},
@@ -216,15 +197,13 @@ static void watch(unsigned done, double now, double unix_now) {
 
 // ---- The beat ------------------------------------------------------------------------
 // After a sleep nothing that went on before it counts any more.
-static void wake_up(double now) {
+static void wake_up(void) {
     for (int i = 0; i < A_COUNT; i++) g_alert[i].since = 0;
-    g_cpu = 0;
-    g_calm = now;
-    g_asked = 0;
+    g_culprit = (culprit_t){0};
 }
 
 double engine_step(double now, double unix_now) {
-    if (now - g_stepped > LONG_GAP) wake_up(now);
+    if (now - g_stepped > LONG_GAP) wake_up();
     g_stepped = now;
     os_unfair_lock_lock(&g_lock);
     if (g_wish.changed) replan(now);
@@ -238,7 +217,7 @@ double engine_step(double now, double unix_now) {
     if (apps_due && g_apps_round == 1 && g_page == M_CPU) due |= SOURCE(SRC_CORES);
     unsigned done = due ? sampler_collect(due, now, &g_latest) : 0;
     if (g_gpu_rested) due |= SOURCE(SRC_GPU), done |= SOURCE(SRC_GPU);
-    if (done & SOURCE(SRC_CPU)) note_cpu(now);
+    int look = done & SOURCE(SRC_CPU) && note_cpu(now, unix_now);
 
     app_t app[APP_ROWS];
     int apps = 0;
@@ -262,8 +241,8 @@ double engine_step(double now, double unix_now) {
     for (int i = 0; i < SRC_COUNT; i++)
         if (due & SOURCE(i)) g_read[i] = now;
 
-    if (done & SOURCE(SRC_CPU)) attribute(now, unix_now);
-    if (g_page < 0) g_asked ? apps_pause() : apps_close();
+    if (look) attribute(now, unix_now);
+    if (g_page < 0) g_culprit.asking ? apps_pause() : apps_close();
     watch(done, now, unix_now);
     if ((done || apps_due) && g_events.updated) g_events.updated(done);
 

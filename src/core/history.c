@@ -327,14 +327,27 @@ void history_set_top(double unix_time, const char *name, float cores) {
 }
 
 int history_top(double from_unix, double to_unix, char *name, size_t cap, float *cores) {
-    const slot_t *best = NULL;
+    struct { const slot_t *slot; float sum; int minutes; } app[32], *best = NULL;
+    int n = 0;
     int64_t to = (int64_t)(to_unix / 60);
     for (int64_t k = MAX((int64_t)(from_unix / 60), to - HISTORY_MINUTES + 1); k <= to && g_file; k++) {
         const slot_t *s = &g_file->slot[k % HISTORY_MINUTES];
-        if (k > 0 && s->minute == k && s->top[0] && (!best || s->top_cores > best->top_cores)) best = s;
+        if (k <= 0 || s->minute != k || !s->top[0]) continue;
+        int i = 0, least = 0;
+        for (; i < n && strcmp(app[i].slot->top, s->top); i++)
+            if (app[i].sum < app[least].sum) least = i;
+        if (i == n) {
+            if (n < (int)(sizeof app / sizeof app[0])) n++;
+            else i = least;  // so many apps: the one that did least makes room
+            app[i].slot = s, app[i].sum = 0, app[i].minutes = 0;
+        }
+        app[i].sum += (float)s->top_cores;
+        app[i].minutes++;
     }
+    for (int i = 0; i < n; i++)
+        if (!best || app[i].sum > best->sum) best = &app[i];
     if (!best) return 0;
-    strlcpy(name, best->top, MIN(cap, sizeof best->top));
-    *cores = best->top_cores;
+    strlcpy(name, best->slot->top, MIN(cap, sizeof best->slot->top));
+    *cores = best->sum / (float)best->minutes;
     return 1;
 }

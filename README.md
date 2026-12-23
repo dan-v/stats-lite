@@ -64,12 +64,12 @@ A C core without any UI, and a thin AppKit shell around it.
 - One engine thread reads what is due and sleeps until the next thing is. All periods hang on the same clock, so metrics share wake-ups.
 - What is not on screen is read once in 30 seconds for the history, and once a minute while the item is hidden. An idle GPU is read every other time.
 - Tiles are drawn into an IOSurface with several frames side by side. Showing the next frame only moves the layer's `contentsRect`, from the engine's thread, and only if a pixel would differ.
-- Apps are read only while the panel is open, idle ones less often. While the CPU is busy they are also read once a minute, so that the graph can say who it was.
+- Apps are read only while the panel is open, idle ones less often. While the CPU is busy, or one program has kept a core busy for 5 minutes, they are also read every 1 to 5 minutes, less often the longer nothing changes, so that the graph can say who it was.
 - A week of minutes sits in a memory-mapped file in Application Support.
 
 ```
 src/core/   reading (sampler, power, ioreg, processes, gpuclients, netclients), engine, schedule,
-            history, alerts, drawing (gfx, theme, strip, panel)
+            culprit, history, alerts, drawing (gfx, theme, strip, panel)
 src/app/    status item, panel window, settings
 tests/      a program per module, run under the address and undefined behavior sanitizers
 bench/      the core without the app, and a comparison of two builds

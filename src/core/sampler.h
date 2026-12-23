@@ -5,7 +5,7 @@
 
 typedef enum {
     SRC_CPU,         // total, user, system
-    SRC_CORES,       // every core, load average
+    SRC_CORES,       // every core
     SRC_GPU,         // use, memory
     SRC_MEMORY,      // use by kind, pressure
     SRC_SWAP,
@@ -18,7 +18,7 @@ typedef enum {
     SRC_GPU_TEMP,
     SRC_FANS,
     SRC_BATTERY,     // level, state, time left
-    SRC_POWER_DETAIL,  // battery health, adapter, batteries of accessories
+    SRC_POWER_DETAIL,  // battery health, batteries of accessories
     SRC_COUNT
 } source_t;
 

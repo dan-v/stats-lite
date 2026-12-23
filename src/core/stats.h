@@ -14,7 +14,6 @@ typedef enum { M_CPU, M_GPU, M_MEMORY, M_NETWORK, M_DISK, M_POWER, M_TEMPERATURE
 typedef struct {
     // CPU
     float cpu, cpu_user, cpu_system;
-    float load;  // 1 minute load average
     int cores, clusters;
     float core[MAX_CORES];
     uint8_t cluster[MAX_CORES];              // index into cluster_name, fastest first
@@ -50,9 +49,8 @@ typedef struct {
     int battery_minutes;     // until empty or full, -1 unknown
     float battery;
     float battery_health;    // of the design capacity, 0 unknown
-    int battery_cycles, adapter_watts;
+    int battery_cycles;
     int accessories;         // Bluetooth devices that report a battery
     struct { char name[40]; float level; } accessory[MAX_ACCESSORIES];
 
-    int64_t boot_time;  // unix seconds
 } snapshot_t;

@@ -21,7 +21,7 @@ static void memory_adds_up(void) {
 static void real_readings_are_plausible(void) {
     snapshot_t s;
     sampler_init(&s);
-    CHECK(s.cores > 0 && s.clusters > 0 && s.cluster_name[0][0] && s.mem_total > 1ull << 30 && s.boot_time > 1500000000);
+    CHECK(s.cores > 0 && s.clusters > 0 && s.cluster_name[0][0] && s.mem_total > 1ull << 30);
     unsigned all = (1u << SRC_COUNT) - 1 - SOURCE(SRC_PURGEABLE);
     unsigned first = sampler_collect(all, 100, &s);
     CHECK(!(first & (SOURCE(SRC_CPU) | SOURCE(SRC_DISK))));  // one reading makes no rate

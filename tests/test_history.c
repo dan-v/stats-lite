@@ -365,6 +365,28 @@ static void odd_files(void) {
     history_close();
     history_open(g_path);
     CHECK_NEAR(history_total(H_CPU, UNIX, UNIX + 59), 30, 0.01);
+}
+
+static void the_top_app_used_the_most_in_all(void) {
+    char name[32], other[32];
+    float cores;
+    history_open(NULL);
+    history_set_top(UNIX, "Burst", 8);
+    for (int i = 1; i < 11; i++) history_set_top(UNIX + 60 * i, "Steady", 2);
+    CHECK(history_top(UNIX, UNIX + 659, name, sizeof name, &cores));
+    CHECK_STR(name, "Steady");
+    CHECK_NEAR(cores, 2, 1e-3);
+    CHECK(history_top(UNIX, UNIX + 179, name, sizeof name, &cores));  // 8 against 2 + 2
+    CHECK_STR(name, "Burst");
+    CHECK(!history_top(UNIX + 660, UNIX + 1000, name, sizeof name, &cores));
+    for (int i = 0; i < 100; i++) {  // more apps than it keeps apart
+        snprintf(other, sizeof other, "App %d", i);
+        history_set_top(UNIX + 60 * (11 + 2 * i), other, 1);
+        history_set_top(UNIX + 60 * (12 + 2 * i), "Steady", 1.5f);
+    }
+    CHECK(history_top(UNIX, UNIX + 60 * 211, name, sizeof name, &cores));
+    CHECK_STR(name, "Steady");
+    CHECK_NEAR(cores, (10 * 2 + 100 * 1.5) / 110, 1e-3);
     history_close();
 }
 
@@ -387,6 +409,7 @@ int main(void) {
     RUN(a_failed_conversion_changes_nothing);
     RUN(a_read_only_folder);
     RUN(odd_files);
+    RUN(the_top_app_used_the_most_in_all);
     unlink(g_path);
     return report();
 }
