@@ -479,7 +479,6 @@ static int collect_facts(draw_t *d, const chart_t *k, fact_t f[FACTS]) {
         fmt_percent(FACT("Average", 0), sum);
         fmt_percent(FACT("Peak", 0), highest(d, k, H_GPU));
         temperature(FACT("Temperature", 0), &d->s->config, s->gpu_temp);
-        strlcpy(FACT("Thermal state", 0), heat[MIN(MAX(d->s->heat, 0), 3)], FACT_CAP);
         break;
     case M_MEMORY:
         fmt_memory(FACT("App memory", color), (double)s->mem_app);
