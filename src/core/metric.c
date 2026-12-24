@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/param.h>
 
 static const struct { const char *key, *name, *label; } kMetric[M_COUNT] = {
     [M_CPU] = {"cpu", "CPU", "CPU"},
@@ -84,7 +85,7 @@ void metric_sentence(metric_t m, const snapshot_t *s, char *out, size_t cap) {
 }
 
 double metric_disk_free(const snapshot_t *s) {
-    return s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / (double)s->disk_total : 1;
+    return s->disk_total ? (double)(s->disk_free + s->disk_purgeable) / MIN((double)s->disk_total, LARGE_DISK) : 1;
 }
 
 attention_t metric_attention(metric_t m, const snapshot_t *s) {

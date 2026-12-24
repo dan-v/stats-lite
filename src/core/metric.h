@@ -17,7 +17,10 @@ void metric_sentence(metric_t m, const snapshot_t *s, char *out, size_t cap);
 
 typedef enum { CALM, WARNING, CRITICAL } attention_t;
 attention_t metric_attention(metric_t m, const snapshot_t *s);
-double metric_disk_free(const snapshot_t *s);  // the share that is free or can be freed, 1 if unknown
+// The share that is free or can be freed, 1 if unknown. Of a larger disk a smaller part is enough,
+// so there it is the share of this many bytes.
+#define LARGE_DISK 500e9
+double metric_disk_free(const snapshot_t *s);
 
 // How the number is pictured: as a graph of its history, or, where that would only be a
 // flat line, as a gauge.

@@ -413,10 +413,10 @@ static void tiles_picture_their_number(void) {
     }
     // In need of attention both change color, and say so.
     g_state.snapshot.mem_pressure = 2;
-    g_state.snapshot.disk_free = 40000000000;
+    g_state.snapshot.disk_free = 20000000000;
     show(M_CPU);
     CHECK_STR(read_region(region(R_TILE, M_MEMORY)), "Memory! 75%");
-    CHECK_STR(read_region(region(R_TILE, M_DISK)), "Disk! 96%");
+    CHECK_STR(read_region(region(R_TILE, M_DISK)), "Disk! 98%");
     CHECK(shape(GRAPH, region(R_TILE, M_MEMORY), t->attention[WARNING], 0) != NULL);
     CHECK(shape(BOX, region(R_TILE, M_DISK), t->attention[CRITICAL], 0) != NULL);
 }

@@ -110,7 +110,7 @@ static void note_gpu(double now) {
 }
 
 // With some slack, or a disk right at the limit would be asked for an estimate over and over.
-static int disk_low(void) { return g_latest.disk_total && (double)g_latest.disk_free < (g_disk_low ? 0.14 : 0.12) * (double)g_latest.disk_total; }
+static int disk_low(void) { return g_latest.disk_total && (double)g_latest.disk_free < (g_disk_low ? 0.14 : 0.12) * MIN((double)g_latest.disk_total, LARGE_DISK); }
 
 // The estimate costs as much as minutes of everything else, so somebody has to see its result.
 static int disk_matters(void) {

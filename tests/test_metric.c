@@ -82,12 +82,18 @@ static void what_deserves_attention(void) {
     s.plugged_in = 1;
     CHECK(metric_attention(M_BATTERY, &s) == CALM);
     s.disk_purgeable = 0;
+    s.disk_total = 400000000000;
     s.disk_free = s.disk_total * 11 / 100;
     CHECK(metric_attention(M_DISK, &s) == CALM);
     s.disk_free = s.disk_total * 9 / 100;
     CHECK(metric_attention(M_DISK, &s) == WARNING);
+    s.disk_total = 4000000000000;  // where 10% would be 400 GB
+    s.disk_free = 51000000000;
+    CHECK(metric_attention(M_DISK, &s) == CALM);
+    s.disk_free = 49000000000;
+    CHECK(metric_attention(M_DISK, &s) == WARNING);
     demo_snapshot(&s);
-    s.disk_free = s.disk_total / 50;
+    s.disk_free = s.disk_total / 60;
     CHECK(metric_attention(M_DISK, &s) == WARNING);  // what can be purged counts as free
     s.disk_purgeable = 0;
     CHECK(metric_attention(M_DISK, &s) == CRITICAL);

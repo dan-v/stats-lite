@@ -61,7 +61,7 @@ open "/Applications/Stats Lite.app"
 
 Network and power have no maximum, so their bars have a fixed scale on which every step up is the same factor. A bar of one height always means the same speed or the same watts.
 
-RAM, SSD and BAT get a "!" and a warning color when memory runs short, less than 10% of the disk is free (counting what macOS can clear by itself), or the battery is at 20% and not plugged in.
+RAM, SSD and BAT get a "!" and a warning color when memory runs short, less than 10% of the disk is free (counting what macOS can clear by itself, and never more than 50 GB), or the battery is at 20% and not plugged in.
 
 **Notifications** are off until you turn them on in the settings: CPU above 90% for 5 minutes, memory running out, the disk almost full, battery at 20%, and macOS slowing the Mac down because it is hot. Click one to see the page it is about.
 
