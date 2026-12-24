@@ -7,6 +7,7 @@
 
 typedef struct {
     color_t ink, ink2, ink3;      // text: primary, secondary, faint
+    color_t panel;                // on the glass behind the panel, so that everything on it can be read
     color_t line;                 // hairlines
     color_t card, hover, active;  // surfaces on top of the panel's background
     color_t track;                // the empty part of a gauge

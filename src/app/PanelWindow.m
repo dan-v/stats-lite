@@ -83,7 +83,7 @@ static BOOL is_choice(region_kind_t kind) { return kind == R_TILE || kind == R_R
     sheet_t _sheet;
     panel_held_t _held[FRAMES];  // what each frame of the sheet shows
     region_t _region[MAX_REGIONS];
-    int _regions;
+    int _regions, _look;
     region_t _pressed;  // waits for the mouse button to come up
     NSPoint _mouse;
     NSMutableDictionary<NSNumber *, RegionElement *> *_elements;
@@ -106,7 +106,9 @@ static BOOL is_choice(region_kind_t kind) { return kind == R_TILE || kind == R_R
 - (void)updateLayer {
     if (self.state->page < 0) return;
     CGFloat scale = self.window.backingScaleFactor;
-    self.state->look = look_of_view(self);
+    int look = look_of_view(self);
+    if (look != _look || !self.layer.backgroundColor) self.layer.backgroundColor = ns_color(theme(look)->panel).CGColor;
+    self.state->look = _look = look;
     if (sheet_resize(&_sheet, PANEL_WIDTH, (float)self.bounds.size.height, (float)scale, FRAMES)) {
         memset(_held, 0, sizeof _held);
         self.layer.contents = (__bridge id)_sheet.surface;

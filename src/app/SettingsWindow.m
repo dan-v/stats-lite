@@ -19,7 +19,7 @@ static NSString *const kNotificationSettings = @"x-apple.systempreferences:com.a
 static NSColor *color_of(metric_t m) {
     return [NSColor colorWithName:nil dynamicProvider:^(NSAppearance *appearance) {
         color_t c = theme(look_of_appearance(appearance))->metric[m];
-        return [NSColor colorWithSRGBRed:(c >> 16 & 255) / 255.0 green:(c >> 8 & 255) / 255.0 blue:(c & 255) / 255.0 alpha:1];
+        return ns_color(c);
     }];
 }
 
