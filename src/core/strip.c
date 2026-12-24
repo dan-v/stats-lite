@@ -19,7 +19,7 @@
 #define BARS 8
 #define SECONDS_PER_BAR 24
 #define BAR 2.0f
-#define STACKED_BAR 3.0f  // below a label there is room
+#define RATE_BAR 3.0f  // below a rate, which is wider than a label
 #define BAR_GAP 1.0f
 #define ONE_BAR 6.0f
 #define INSET 3.0f     // above and below the bars
@@ -31,7 +31,7 @@
 
 static int stacked(metric_t m, style_t style) { return style == STYLE_GRAPH && metric_has_graph(m); }
 
-static float bar_width(metric_t m, style_t style) { return !metric_has_graph(m) ? ONE_BAR : stacked(m, style) ? STACKED_BAR : BAR; }
+static float bar_width(metric_t m, style_t style) { return !metric_has_graph(m) ? ONE_BAR : stacked(m, style) && m == M_NETWORK ? RATE_BAR : BAR; }
 
 static float bars_width(metric_t m, style_t style) { return metric_has_graph(m) ? BARS * (bar_width(m, style) + BAR_GAP) - BAR_GAP : ONE_BAR; }
 

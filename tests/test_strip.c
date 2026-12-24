@@ -81,7 +81,7 @@ static int filled(const sheet_t *s, const strip_layout_t *l, int back, color_t c
     int rows = 0;
     IOSurfaceLock(s->surface, kIOSurfaceLockReadOnly, NULL);
     size_t row = IOSurfaceGetBytesPerRow(s->surface) / 4;
-    size_t x = (size_t)(sheet_front(s).origin.x * (double)IOSurfaceGetWidth(s->surface) + 0.5) + (size_t)((l->tile[0].x + l->tile[0].w - 4.5f - 4 * (float)back) * s->scale);
+    size_t x = (size_t)(sheet_front(s).origin.x * (double)IOSurfaceGetWidth(s->surface) + 0.5) + (size_t)((l->tile[0].x + l->tile[0].w - 4 - 3 * (float)back) * s->scale);
     const uint32_t *px = (const uint32_t *)IOSurfaceGetBaseAddress(s->surface) + x;
     for (int y = 0; y < s->h; y++) rows += px[(size_t)y * row] == color;
     IOSurfaceUnlock(s->surface, kIOSurfaceLockReadOnly, NULL);
