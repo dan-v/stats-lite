@@ -112,7 +112,8 @@ static NSTextField *label(NSString *text, CGFloat size, NSColor *color) {
     NSTextField *l = [NSTextField wrappingLabelWithString:@""];
     l.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     l.textColor = NSColor.secondaryLabelColor;
-    l.preferredMaxLayoutWidth = WIDTH - 2 * MARGIN - 90;
+    // Wraps before the column would have to grow and push the labels out of the window.
+    l.preferredMaxLayoutWidth = 200;
     l.hidden = YES;
     return l;
 }
