@@ -9,7 +9,7 @@
 
 int alert_update(alert_state_t *a, int on, int off, double hold, double now) {
     if (a->fired ? !off : !on) { a->since = 0; return 0; }
-    if (!a->since) a->since = now;
+    if (a->since == 0) a->since = now;
     if (now - a->since < (a->fired ? CALM : hold)) return 0;
     a->since = 0;
     a->fired = !a->fired;

@@ -29,7 +29,7 @@ int processes_list(pid_t *out, int max) {
 
 static double seconds(uint64_t ticks) {
     static double tick;
-    if (!tick) {
+    if (tick == 0) {
         mach_timebase_info_data_t tb;
         mach_timebase_info(&tb);
         tick = (double)tb.numer / tb.denom / 1e9;

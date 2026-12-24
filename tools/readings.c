@@ -121,7 +121,7 @@ pmset_t read_pmset(const char *text) {
     if (!strstr(percent, "finishing")) b.charging = strstr(percent, "; charging") != NULL;
     // On the charger without charging there is nothing to wait for, whatever it says.
     const char *left = strstr(percent, " remaining");
-    if (left && (b.charging == 1 || !b.plugged_in)) {
+    if (left && (b.charging == 1 || b.plugged_in == 0)) {
         for (p = left; p > percent && p[-1] != ' '; p--) {}
         if (sscanf(p, "%d:%d", &h, &m) == 2 && h * 60 + m > 0) b.minutes = h * 60 + m;
     }

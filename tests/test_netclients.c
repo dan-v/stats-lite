@@ -15,13 +15,13 @@ static void *made_up_symbol(void *library, const char *name);
 #include <Block.h>
 
 // ---- The framework ---------------------------------------------------------------------
-struct __NStatSource {
+struct NStatSource {
     int pid;
     double in, out;
     info_block_t on_description, on_counts;
     dispatch_block_t on_removed;
 };
-static struct __NStatSource g_source[4];
+static struct NStatSource g_source[4];
 static int g_sources, g_udp;
 static dispatch_queue_t g_theirs;  // the queue we gave them: they call back on no other
 static void (^g_on_source)(source_t);
@@ -80,7 +80,7 @@ static void *made_up_symbol(void *library, const char *name) {
 
 static void connect_source(int pid, double in, double out) {  // while we are listening
     source_t s = &g_source[g_sources++];
-    *s = (struct __NStatSource){.pid = pid, .in = in, .out = out};
+    *s = (struct NStatSource){.pid = pid, .in = in, .out = out};
     dispatch_sync(g_theirs, ^{ g_on_source(s); });
 }
 
@@ -93,7 +93,7 @@ static void disconnect_source(int i) {
 static net_client_t g_out[4];
 
 static void only_new_traffic_counts(void) {
-    g_source[0] = (struct __NStatSource){.pid = 10, .in = 5e9, .out = 1e9};
+    g_source[0] = (struct NStatSource){.pid = 10, .in = 5e9, .out = 1e9};
     g_sources = 1;
     CHECK(net_clients(100, g_out, 4) == 0 && g_udp);  // what was there before says nothing
     CHECK(net_clients(102, g_out, 4) == 0);

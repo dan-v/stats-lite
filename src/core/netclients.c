@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <sys/param.h>
 
-typedef struct __NStatManager *manager_t;
-typedef struct __NStatSource *source_t;
+typedef struct NStatManager *manager_t;
+typedef struct NStatSource *source_t;
 typedef void (^info_block_t)(CFDictionaryRef);
 
 static struct {
@@ -84,6 +84,7 @@ static void ask(void) {
         dispatch_semaphore_signal(done);
         dispatch_release(done);
     });
+    // NOLINTNEXTLINE(*GCDAntipattern): there is no other way to ask
     dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC));
     dispatch_release(done);
 }

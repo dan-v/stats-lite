@@ -390,7 +390,7 @@ static void hero_value(metric_t m, float v, char *out) {
 }
 
 static hero_t hero_texts(const draw_t *d, const chart_t *k) {
-    static const char *const kWord[M_COUNT][2] = {[M_NETWORK] = {"in", "out"}, [M_DISK] = {"read", "write"}};
+    static const char *const kWord[2][2] = {{"in", "out"}, {"read", "write"}};  // of the network, and of the disk
     metric_t m = (metric_t)d->v->page;
     hero_t h = {.word = "", .name = ""};
     if (isnan(k->value[0])) {
@@ -399,7 +399,7 @@ static hero_t hero_texts(const draw_t *d, const chart_t *k) {
     }
     hero_value(m, k->value[0], h.value);
     if (k->series > 1) {
-        h.word = kWord[m][0], h.name = kWord[m][1];
+        h.word = kWord[m == M_DISK][0], h.name = kWord[m == M_DISK][1];
         if (isnan(k->value[1])) strlcpy(h.more, "--", sizeof h.more);
         else hero_value(m, k->value[1], h.more);
     } else if (k->cursor < 0) {

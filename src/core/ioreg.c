@@ -4,6 +4,7 @@
 #include <mach/mach.h>
 #include <mach/mig.h>
 #include <mach/ndr.h>
+#include <stddef.h>
 #include <string.h>
 
 // Exported by libsystem_kernel; this is what MIG stubs call on current macOS.
@@ -72,7 +73,7 @@ static reply_t request(io_registry_entry_t entry, const char *prop) {
     memcpy(p, &buf, 8); p += 8;
     memcpy(p, &bufsize, 8); p += 8;
     m.req.ndr = NDR_record;
-    uint32_t size = (uint32_t)(p - (uint8_t *)&m.req);
+    uint32_t size = (uint32_t)offsetof(req_t, var) + (uint32_t)(p - m.req.var);
 
     mach_port_t reply = mig_get_reply_port();
     mach_msg_return_t kr = mach_msg2_internal(

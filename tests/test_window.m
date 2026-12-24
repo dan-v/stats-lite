@@ -20,7 +20,7 @@ static PanelView *g_view;
 static Listener *g_listener;
 
 static void show(int page) {
-    state_t *s = (state_t *)engine_lock();
+    state_t *s = (state_t *)(uintptr_t)engine_lock();  // only a test may write to it
     demo_snapshot(&s->snapshot);
     s->now = DEMO_NOW, s->unix_now = DEMO_UNIX, s->page = page;
     s->apps = demo_apps((usage_t)page, s->app, APP_ROWS);
@@ -40,7 +40,7 @@ static NSArray<RegionElement *> *elements(void) {  // out of their groups
 static RegionElement *element(region_kind_t kind, int index) {
     for (RegionElement *e in elements())
         if (e.region.kind == kind && (e.region.index == index || index < 0)) return e;
-    CHECK(!"there is such a region");
+    CHECK(0 && "there is such a region");
     return nil;
 }
 

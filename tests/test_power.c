@@ -116,7 +116,7 @@ static void one_zero_does_not_change_the_meaning_of_watts(void) {
 static void without_a_sensor_there_is_no_temperature(void) {
     snapshot_t s = {.cpu_temp = 50, .gpu_temp = 50};
     g_brand = "Apple M1", g_sensors = 0;
-    CHECK(!power_cpu_temp(&s) && !s.cpu_temp && !power_gpu_temp(&s) && !s.gpu_temp);
+    CHECK(!power_cpu_temp(&s) && s.cpu_temp == 0 && !power_gpu_temp(&s) && s.gpu_temp == 0);
     set("Tp01", 61), set("Tg05", 47);
     CHECK(power_cpu_temp(&s) && s.cpu_temp == 61 && power_gpu_temp(&s) && s.gpu_temp == 47);
 }

@@ -233,7 +233,7 @@ unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
     for (int i = 0; i < SRC_COUNT; i++) {
         if (!(sources & SOURCE(i))) continue;
         int rate = i == SRC_CPU || i == SRC_CORES || i == SRC_NETWORK || i == SRC_DISK;
-        if (rate && (!g_asked[i] || now - g_asked[i] >= 150 || now <= g_asked[i])) done &= ~SOURCE(i);  // like the real ones
+        if (rate && (g_asked[i] == 0 || now - g_asked[i] >= 150 || now <= g_asked[i])) done &= ~SOURCE(i);  // like the real ones
         g_asked[i] = now;
     }
     if (sources & SOURCE(SRC_CPU)) {
@@ -317,11 +317,11 @@ static void look_back(double seconds) {
         if (t < FIRST_DAY) continue;
         for (size_t k = 0; k < sizeof all / sizeof all[0]; k++) {
             if (m->awake > 59.9f && !m->unsettled) ALWAYS(!isnan(avg[all[k]][i]));  // no false gaps
-            if (m->empty == 1 && !m->awake) ALWAYS(isnan(avg[all[k]][i]));                          // and nothing made up
+            if (m->empty == 1 && m->awake == 0) ALWAYS(isnan(avg[all[k]][i]));                          // and nothing made up
         }
         if (!isnan(cpu) && m->high > 0 && next->high > 0)
             ALWAYS(cpu > MIN(m->low, next->low) - 0.002f && cpu < MAX(m->high, next->high) + 0.002f);
-        if (m->empty == 1 && !m->awake) ALWAYS(!history_top(t, t, name, sizeof name, &cores));
+        if (m->empty == 1 && m->awake == 0) ALWAYS(!history_top(t, t, name, sizeof name, &cores));
         else if (history_top(t, t, name, sizeof name, &cores)) ALWAYS(is_utf8(name) && cores <= CORES + 0.1f);
     }
     engine_unlock();

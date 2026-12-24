@@ -67,7 +67,7 @@ static void merge(const pid_t *pid, int n) {
     }
     g_process = grow(g_process, &g_capacity, n, sizeof *g_process);
     // Who is new since the previous refresh had used nothing by then.
-    for (int i = kept - 1, k = n - 1; k > i; k--)
+    for (int i = kept - 1, k = n - 1; k > i; k--)  // NOLINTNEXTLINE(*ArrayBound): a list is never longer than was asked for
         g_process[k] = i >= 0 && g_process[i].pid == pid[k] ? g_process[i--] : (process_t){.pid = pid[k], .name = -1, .t = g_listed};
     g_count = n;
     for (int i = 0; leader_left && i < n; i++)

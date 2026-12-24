@@ -259,8 +259,8 @@ void history_live(series_t s, double now, double width, float *out, int n) {
         float sum = 0;
         int count = 0;
         for (int64_t k = (int64_t)from; k < (int64_t)(from + width); k++) {
-            float v = live_at(s, k);
-            if (!isnan(v)) sum += v, count++;
+            float second = live_at(s, k);
+            if (!isnan(second)) sum += second, count++;
         }
         out[i] = count ? sum / (float)count : NAN;
     }
@@ -310,13 +310,13 @@ double history_total(series_t s, double from_unix, double to_unix) {
     if (known[s].from != from || known[s].to != to || known[s].minute != g_minute || known[s].version != g_version) {
         double sum = 0;
         for (int64_t k = from; k <= to; k++) {
-            float peak, seconds, v = k == g_minute ? NAN : minute_at(s, k, &peak, &seconds);
+            float peak, seconds = 0, v = k == g_minute ? NAN : minute_at(s, k, &peak, &seconds);
             if (!isnan(v)) sum += (double)v * seconds;
         }
         known[s].from = from, known[s].to = to, known[s].minute = g_minute, known[s].version = g_version;
         known[s].sum = sum;
     }
-    float peak, seconds, v = g_minute >= from && g_minute <= to ? minute_at(s, g_minute, &peak, &seconds) : NAN;
+    float peak, seconds = 0, v = g_minute >= from && g_minute <= to ? minute_at(s, g_minute, &peak, &seconds) : NAN;
     return known[s].sum + (isnan(v) ? 0 : (double)v * seconds);
 }
 

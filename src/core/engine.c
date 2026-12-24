@@ -159,7 +159,7 @@ static void record(unsigned done, double now, double unix_now) {
 // stock, and the next one covers no more than the time from here.
 static int starts_over(source_t source, double now) {
     double span = now - g_read[source];
-    if (source == SRC_CPU) return !g_read[source] || span > LONG_GAP;
+    if (source == SRC_CPU) return g_read[source] == 0 || span > LONG_GAP;
     return (source == SRC_NETWORK || source == SRC_DISK) && span >= TOO_SOON;
 }
 
