@@ -1,5 +1,7 @@
 #include "theme.h"
 
+#include <pthread.h>
+
 // The hues keep their distance for color-blind eyes and have at least 3:1 contrast against
 // both backgrounds; dark and light have their own steps of the same hue.
 static const theme_t kDark = {
@@ -27,17 +29,25 @@ color_t mix(color_t a, color_t b, float part, float alpha) {
     return out;
 }
 
-const theme_t *theme(int look) {
-    static theme_t strong[2];
-    const theme_t *t = look & LOOK_DARK ? &kDark : &kLight;
-    if (!(look & LOOK_CONTRAST)) return t;
-    theme_t *s = &strong[look & LOOK_DARK];
-    *s = *t;
+static theme_t g_strong[2];  // [LOOK_DARK]
+
+static void strengthen(int dark) {
+    theme_t *s = &g_strong[dark];
+    *s = dark ? kDark : kLight;
     s->ink |= 0xff000000;
     s->ink2 = with_alpha(s->ink, 0.85f);
     s->ink3 = with_alpha(s->ink, 0.7f);
     s->panel |= 0xff000000;
     s->line = with_alpha(s->ink, 0.4f);  // what is behind the graphs stays as it is: a stronger one comes closer to their colors
     s->active = with_alpha(s->ink, 0.28f);
-    return s;
+}
+
+static void strengthen_both(void) { strengthen(0), strengthen(1); }
+
+const theme_t *theme(int look) {  // the menu bar is drawn on the engine's thread, the windows are on the main one
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    int dark = (look & LOOK_DARK) != 0;
+    if (!(look & LOOK_CONTRAST)) return dark ? &kDark : &kLight;
+    pthread_once(&once, strengthen_both);
+    return &g_strong[dark];
 }

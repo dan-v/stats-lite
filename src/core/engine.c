@@ -200,7 +200,11 @@ static void watch(unsigned done, double now, double unix_now) {
         if (!g_events.alert) continue;
         char title[64], text[128], top[APP_NAME] = "";
         float cores = 0;
-        if (i == A_CPU) history_top(unix_now - 300, unix_now, top, sizeof top, &cores);
+        if (i == A_CPU) {
+            os_unfair_lock_lock(&g_lock);  // quitting closes the history at any time
+            history_top(unix_now - 300, unix_now, top, sizeof top, &cores);
+            os_unfair_lock_unlock(&g_lock);
+        }
         alert_text((alert_t)i, s, top, cores, title, text);
         g_events.alert((alert_t)i, title, text);
     }

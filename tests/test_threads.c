@@ -7,6 +7,7 @@
 #include "panel.h"
 #include "strip.h"
 #include "test.h"
+#include "theme.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -48,6 +49,23 @@ static void alert(alert_t kind, const char *title, const char *text) { (void)kin
 static void *conditions(void *unused) {  // macOS reports these on threads of its own
     for (int i = 0; !g_over; i++) engine_conditions(i & 1, i % 4), usleep(700);
     return unused;
+}
+
+static _Atomic int g_wrong_colors;
+
+static void *colors(void *unused) {  // Increase Contrast, whose colors are worked out, for the menu bar and a window at once
+    const color_t panel[] = {theme(0)->panel | 0xff000000, theme(LOOK_DARK)->panel | 0xff000000};
+    for (int i = 0; i < 200000; i++) g_wrong_colors += theme(LOOK_CONTRAST | (i & 1 ? LOOK_DARK : 0))->panel != panel[i & 1];
+    return unused;
+}
+
+static void colors_are_ready_for_every_thread(void) {
+    pthread_t a, b;
+    pthread_create(&a, NULL, colors, NULL);
+    pthread_create(&b, NULL, colors, NULL);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    CHECK(g_wrong_colors == 0);
 }
 
 static void *steps(void *unused) {  // ten seconds each, so that minutes end, and now and then a sleep
@@ -123,6 +141,7 @@ static void everybody_at_once(void) {
 }
 
 int main(void) {
+    RUN(colors_are_ready_for_every_thread);
     RUN(everybody_at_once);
     return report();
 }
