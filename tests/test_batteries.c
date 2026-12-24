@@ -137,37 +137,46 @@ static void accessories_are_listed_once(void) {
 #define PROFILE(capacity) "<dict><key>sppower_battery_health</key><string>Good</string>" \
     "<key>sppower_battery_health_maximum_capacity</key>\n<string>" capacity "</string></dict>"
 
+// In one function, because what was asked stays: first macOS does not answer, then it does.
 static void health_is_what_system_settings_says(void) {
     snapshot_t s = {0};
     detail(&s);
     CHECK(s.battery_health == 0 && !s.battery_cycles && !g_asked);  // no battery
-    g_design = 6000, g_nominal = 5400, g_profile = PROFILE("80%"), g_slow = 1;
+    g_design = 6000, g_nominal = 5400, g_slow = 1;
     detail(&s);
     CHECK(s.battery_health == 0 && s.battery_cycles == 123);  // not known yet
+    g_now += 301;
+    detail(&s);
+    CHECK_NEAR(s.battery_health, 0.9, 1e-6);  // what is left of the design, if there is no answer
+    g_now += 86401;
+    detail(&s);
+    usleep(20000);
+    CHECK(g_asked == 1);  // the first question is still open
     g_slow = 0;
     for (int i = 0; i < 2000 && !power_news(); i++) usleep(1000);
-    CHECK(detail(&s) && s.battery_health == 0.8f && g_asked == 1);
-    g_now += 80000;
-    CHECK(detail(&s) && s.battery_health == 0.8f && g_asked == 1);  // good for a day
-    answer(&s, PROFILE("79%"));
-    CHECK(s.battery_health == 0.79f && g_asked == 2);
-}
 
-static void otherwise_it_is_what_is_left_of_the_design(void) {
-    snapshot_t s = {0};
-    g_design = 6000, g_nominal = 5400;
-    static const char *const no[] = {NULL, "", "<dict></dict>", PROFILE("Unknown"), PROFILE("0%"), PROFILE("300%"), "sppower_battery_health_maximum_capacity</key>"};
-    for (int i = 0; i < 7; i++) {
+    static const char *const no[] = {NULL, "", "<dict></dict>", PROFILE("Unknown"), PROFILE("0%"), PROFILE("300%"), "sppower_battery_health_maximum_capacity</key>",
+        "<key>sppower_battery_health_maximum_capacity</key><integer>80</integer><key>sppower_ac_charger_watts</key><string>96</string>"};
+    for (int i = 0; i < 8; i++) {
         answer(&s, no[i]);
         CHECK_NEAR(s.battery_health, 0.9, 1e-6);
     }
-    CHECK(s.battery_cycles == 123);
     g_nominal = 6100;  // a new one
     detail(&s);
     CHECK(s.battery_health == 1);
     g_nominal = 0, g_older = 3000;
     detail(&s);
     CHECK_NEAR(s.battery_health, 0.5, 1e-6);
+
+    answer(&s, PROFILE("80%"));
+    int asked = g_asked;
+    CHECK(s.battery_health == 0.8f);
+    g_now += 80000;
+    CHECK(detail(&s) && s.battery_health == 0.8f && g_asked == asked);  // good for a day
+    answer(&s, PROFILE("79%"));
+    CHECK(s.battery_health == 0.79f && g_asked == asked + 1);
+    answer(&s, NULL);
+    CHECK(s.battery_health == 0.79f);  // and longer, if there is no new one
 }
 
 int main(void) {
@@ -175,7 +184,6 @@ int main(void) {
     RUN(the_battery_and_its_time_left);
     RUN(accessories_are_listed_once);
     RUN(health_is_what_system_settings_says);
-    RUN(otherwise_it_is_what_is_left_of_the_design);
     CFRelease(g_sources);
     return report();
 }

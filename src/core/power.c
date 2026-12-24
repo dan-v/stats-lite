@@ -241,8 +241,10 @@ static int registry_number(io_registry_entry_t entry, CFStringRef key) {  // 0: 
 #define DAY 86400
 static _Atomic int g_health;        // in percent, 0: macOS does not say
 static _Atomic unsigned g_answers;
+static _Atomic int g_asking;        // one question at a time, should macOS never answer
 
 static void ask_health(void) {
+    g_asking = 1;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         static const char key[] = "sppower_battery_health_maximum_capacity</key>", value[] = "<string>";
         char text[65536];  // some 10 KB
@@ -250,16 +252,17 @@ static void ask_health(void) {
         text[f ? fread(text, 1, sizeof text - 1, f) : 0] = 0;
         if (f) pclose(f);
         const char *at = strstr(text, key);
-        if (at) at = strstr(at, value);
-        int percent = at ? atoi(at + sizeof value - 1) : 0;
-        g_health = percent > 0 && percent <= 100 ? percent : 0;
+        if (at) at += sizeof key - 1, at += strspn(at, " \t\r\n");
+        int percent = at && !strncmp(at, value, sizeof value - 1) ? atoi(at + sizeof value - 1) : 0;
+        if (percent > 0 && percent <= 100) g_health = percent;  // no answer today: yesterday's is still good
+        g_asking = 0;
         g_answers++;
     });
 }
 
 int power_news(void) {
     static unsigned seen;
-    unsigned answers = g_answers;
+    unsigned answers = g_answers;  // read once, or one that arrives in between is lost
     int news = seen != answers;
     seen = answers;
     return news;
@@ -290,9 +293,9 @@ int power_detail(double now, snapshot_t *s) {
         int64_t capacity[2] = {0};
         ioreg_numbers(battery, "BatteryData", keys, 2, capacity);
         if (!capacity[1]) capacity[1] = registry_number(battery, CFSTR("NominalChargeCapacity"));  // where depends on the version of macOS
-        if (asked == 0 || now - asked > DAY) asked = now, ask_health();
-        // Until the answer is there, nothing: a number that jumps would be worse.
-        s->battery_health = g_health ? (float)g_health / 100 : g_answers && capacity[0] > 0 ? fminf((float)capacity[1] / (float)capacity[0], 1) : 0;
+        if ((asked == 0 || now - asked > DAY) && !g_asking) asked = now, ask_health();
+        // Until the answer is there, nothing: a number that jumps would be worse. But not for ever.
+        s->battery_health = g_health ? (float)g_health / 100 : (g_answers || now - asked > 300) && capacity[0] > 0 ? fminf((float)capacity[1] / (float)capacity[0], 1) : 0;
         s->battery_cycles = registry_number(battery, CFSTR("CycleCount"));
         IOObjectRelease(battery);
     }
