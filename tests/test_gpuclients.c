@@ -8,7 +8,7 @@
 
 #define GPU 1
 #define ENTRIES 7
-static struct { pid_t pid; int64_t used; int gone, reads; } g_entry[ENTRIES] = {[2] = {10}, [3] = {10}, [4] = {20}, [5] = {0}, [6] = {.pid = 30, .gone = 1}};
+static struct { pid_t pid; int64_t used; int gone, reads, silent; } g_entry[ENTRIES] = {[2] = {10}, [3] = {10}, [4] = {20}, [5] = {0}, [6] = {.pid = 30, .gone = 1}};
 static int g_appears;  // entry 6 does at this listing from here on, 0: not
 static int g_next, g_held;  // g_held: entries and iterators we were given and have not released
 
@@ -41,8 +41,8 @@ CFTypeRef IORegistryEntryCreateCFProperty(io_registry_entry_t e, CFStringRef key
 int ioreg_sum(io_registry_entry_t e, const char *property, ioreg_key_t key, int64_t *sum) {
     CHECK(!strcmp(property, "AppUsage") && !strcmp(key.name, "accumulatedGPUTime"));
     g_entry[e].reads++;
-    *sum = g_entry[e].used;
-    return 1;
+    *sum = g_entry[e].silent ? 0 : g_entry[e].used;
+    return g_entry[e].silent ? -1 : 1;
 }
 
 static double g_now = 1000;
@@ -118,6 +118,24 @@ static void one_that_starts_while_we_look_has_used_nothing(void) {
     g_entry[6].gone = 1;
 }
 
+static void one_that_does_not_answer_is_not_new(void) {
+    look(0.5f, 0.5f, 0, 0);
+    CHECK(look(0.5f, 0.5f, 0, 0) == 1 && g_out[0].pid == 10);
+    g_entry[2].silent = 1;
+    CHECK(look(0.5f, 0.5f, 0, 0) == 0);
+    g_entry[2].silent = 0;
+    int looks = 0;
+    while (looks++ < 20 && !look(0.5f, 0.5f, 0, 0)) {}
+    CHECK(looks <= 16);  // its turn, at the latest
+    CHECK_NEAR(g_out[0].share, 0.5, 1e-6);  // of all the time since the last answer
+    g_entry[6].gone = 0, g_entry[6].silent = 1, g_entry[6].used = 0;  // it has nothing to tell before its first use
+    for (int i = 0; i < 40; i++) look(0, 0, 0, 0);
+    g_entry[6].silent = 0, g_entry[6].used = 1000000000;
+    CHECK(shown(30, look(0.5f, 0, 0, 0)));
+    CHECK(g_out[0].share > 0.03f);  // one second of at most thirty
+    g_entry[6].gone = 1;
+}
+
 static void nothing_piles_up(void) {
     look(0, 0, 0, 0);
     int held = g_held;
@@ -142,6 +160,7 @@ int main(void) {
     RUN(work_that_never_gets_a_name_is_got_used_to);
     RUN(a_new_app_is_found_soon);
     RUN(one_that_starts_while_we_look_has_used_nothing);
+    RUN(one_that_does_not_answer_is_not_new);
     RUN(nothing_piles_up);
     RUN(closing_lets_go_of_everything);
     return report();

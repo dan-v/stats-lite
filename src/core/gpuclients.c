@@ -67,6 +67,7 @@ static void read_client(client_t *c, double now) {
     int64_t used;
     int ok = ioreg_sum(c->entry, "AppUsage", (ioreg_key_t)IOREG_KEY("accumulatedGPUTime"), &used) >= 0;
     c->share = ok && c->t > 0 && now > c->t && used > c->used ? (float)((double)(used - c->used) / 1e9 / (now - c->t)) : 0;
+    if (!ok && c->used) return;  // the next look covers this time too
     c->used = ok ? used : 0;
     c->t = now;
 }
