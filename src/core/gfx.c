@@ -119,6 +119,7 @@ static inline int is_gray(color_t c) { return (c & 255) == (c >> 8 & 255) && (c 
 
 void sheet_free(sheet_t *s) {
     if (s->surface) CFRelease(s->surface);
+    free(s->held);
     memset(s, 0, sizeof *s);
 }
 

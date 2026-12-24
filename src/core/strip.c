@@ -4,6 +4,7 @@
 #include "theme.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/param.h>
 
@@ -81,7 +82,7 @@ typedef struct {
 
 typedef struct { header_t header; picture_t picture; } face_t;
 
-static face_t g_shown[2][M_COUNT];  // what each frame of the sheet holds
+typedef face_t faces_t[M_COUNT];  // what one frame of a sheet holds
 
 int strip_reset(sheet_t *sheet, const strip_layout_t *l, float scale) {
     int reallocated = sheet_resize(sheet, l->width, STRIP_HEIGHT, scale, 2);
@@ -90,7 +91,8 @@ int strip_reset(sheet_t *sheet, const strip_layout_t *l, float scale) {
         gfx_clear(&c, 0, 0, l->width, STRIP_HEIGHT);
         sheet_end(sheet);
     }
-    memset(g_shown, 0, sizeof g_shown);
+    free(sheet->held);
+    sheet->held = calloc(2, sizeof(faces_t));
     return reallocated;
 }
 
@@ -206,21 +208,24 @@ static void describe(const tile_t *t, float scale, const config_t *c, const snap
 // With no tiles to show there is still something to click.
 static int draw_icon(sheet_t *sheet, color_t ink) {
     static const float bar[] = {5, 11, 8};
-    if (g_shown[sheet->front][0].header.ink == ink) return 0;
+    faces_t *held = sheet->held;
+    if (!held || held[sheet->front][0].header.ink == ink) return 0;
     canvas_t c = sheet_begin(sheet);
     if (!c.px) return 0;
     gfx_clear(&c, 0, 0, (float)c.w / c.scale, STRIP_HEIGHT);
     for (int i = 0; i < 3; i++) gfx_round(&c, 6 + 4.5f * (float)i, 17 - bar[i], 3, bar[i], 1, ink);
     sheet_end(sheet);
-    g_shown[sheet->front][0].header.ink = ink;
+    held[sheet->front][0].header.ink = ink;
     return 1;
 }
 
 int strip_draw(sheet_t *sheet, const strip_layout_t *l, const config_t *c, const snapshot_t *s, double now, int look) {
     static face_t face[M_COUNT];
     if (!l->tiles) return draw_icon(sheet, theme(look)->ink);
-    const face_t *front = g_shown[sheet->front];
-    face_t *back = g_shown[1 - sheet->front];
+    faces_t *held = sheet->held;
+    if (!held) return 0;
+    const face_t *front = held[sheet->front];
+    face_t *back = held[1 - sheet->front];
     int changed = 0;
     for (int i = 0; i < l->tiles; i++) {
         describe(&l->tile[i], sheet->scale, c, s, now, look, &face[i]);

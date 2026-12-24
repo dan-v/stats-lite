@@ -45,16 +45,50 @@ static NSString *spoken(void) {  // every tile, for VoiceOver
     return [[parts componentsJoinedByString:@"; "] stringByReplacingOccurrencesOfString:@CH_DEGREE withString:@"°"];
 }
 
+// The tiles on one display, drawn for its scale and for the look of its menu bar.
+@interface Tiles : NSObject {
+@public
+    __weak NSView *view;
+    CALayer *layer;
+    sheet_t sheet;
+    int look;
+}
+@end
+
+@implementation Tiles
+- (instancetype)initIn:(NSView *)v {
+    self = [super init];
+    view = v;
+    [v.layer addSublayer:layer = [CALayer layer]];
+    return self;
+}
+- (void)dealloc {
+    [layer removeFromSuperlayer];
+    sheet_free(&sheet);
+}
+@end
+
+// Only one display has the item. On every other one macOS shows a picture of the button, which it
+// takes when AppKit draws the button, and our tiles never make it do that. This finds the view with
+// the picture; nil in a macOS that does it differently, and then the picture stays as it is.
+static NSView *copy_in(NSView *view) {
+    if ([view isKindOfClass:NSClassFromString(@"NSStatusItemReplicantView")]) return view;
+    for (NSView *v in view.subviews) {
+        NSView *found = copy_in(v);
+        if (found) return found;
+    }
+    return nil;
+}
+
 @implementation StatusItem {
     NSStatusItem *_item;
     TilesView *_view;
-    CALayer *_layer, *_pill;  // the pill only where macOS draws none
-    _Atomic int _listening;   // VoiceOver is on
-    os_unfair_lock _lock;  // guards what follows; taken before the engine's lock
-    sheet_t _sheet;
+    CALayer *_pill;            // only where macOS draws none
+    _Atomic int _listening;    // VoiceOver is on
+    os_unfair_lock _lock;      // guards what follows; taken before the engine's lock
+    NSArray<Tiles *> *_tiles;  // the item's own, then those of its copies on other displays
     strip_layout_t _layout;
-    int _look;
-    BOOL _rebuilding;  // about to; only for the main thread
+    BOOL _rebuilding;          // about to; only for the main thread
 }
 
 - (instancetype)init {
@@ -76,8 +110,7 @@ static NSString *spoken(void) {  // every tile, for VoiceOver
         _pill.hidden = YES;
         [_view.layer addSublayer:_pill];
     }
-    _layer = [CALayer layer];
-    [_view.layer addSublayer:_layer];
+    _tiles = @[[[Tiles alloc] initIn:_view]];
     [button addSubview:_view];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:button.window];
     // Not on the view: macOS shows VoiceOver the button alone.
@@ -120,26 +153,50 @@ static NSString *spoken(void) {  // every tile, for VoiceOver
     });
 }
 
+- (NSArray<Tiles *> *)everywhere {
+    NSMutableArray<Tiles *> *all = [NSMutableArray arrayWithObject:_tiles[0]];
+    for (NSWindow *w in NSApp.windows) {
+        NSView *copy = w == _item.button.window ? nil : copy_in(w.contentView);
+        if (!copy.layer) continue;
+        Tiles *tiles = nil;
+        for (Tiles *t in _tiles) if (t->view == copy) tiles = t;
+        if (!tiles) {
+            tiles = [[Tiles alloc] initIn:copy];
+            tiles->layer.opacity = 0.5;  // as macOS dims its own items where nobody works
+        }
+        for (NSView *picture in copy.subviews) picture.hidden = YES;
+        [all addObject:tiles];
+    }
+    return all;
+}
+
 - (void)rebuild {
-    if (!_layer) return;
-    CGFloat scale = _item.button.window ? _item.button.window.backingScaleFactor : 2, height = NSHeight(_item.button.bounds);
+    CGFloat height = NSHeight(_item.button.bounds);
+    NSArray<Tiles *> *all = [self everywhere];
     os_unfair_lock_lock(&_lock);
-    _look = look_of_view(_view);
+    for (Tiles *t in all) t->look = look_of_view(t->view);
     const state_t *s = engine_lock();
     strip_layout(&s->config, &s->snapshot, &_layout);
-    strip_reset(&_sheet, &_layout, (float)scale);
-    strip_draw(&_sheet, &_layout, &s->config, &s->snapshot, s->now, _look);
+    for (Tiles *t in all) {
+        strip_reset(&t->sheet, &_layout, t->view.window ? (float)t->view.window.backingScaleFactor : 2);
+        strip_draw(&t->sheet, &_layout, &s->config, &s->snapshot, s->now, t->look);
+    }
     engine_unlock();
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _item.length = _layout.width;
-    _layer.contentsScale = scale;
-    _layer.frame = CGRectMake(0, round((height - STRIP_HEIGHT) / 2 * scale) / scale, _layout.width, STRIP_HEIGHT);
-    _layer.contents = (__bridge id)_sheet.surface;
-    _layer.contentsRect = sheet_front(&_sheet);
+    for (Tiles *t in all) {
+        CGFloat scale = t->sheet.scale, top = round((NSHeight(t->view.bounds) - STRIP_HEIGHT) / 2 * scale) / scale;
+        t->layer.contentsScale = scale;
+        t->layer.frame = CGRectMake(0, top, _layout.width, STRIP_HEIGHT);
+        t->layer.contents = (__bridge id)t->sheet.surface;
+        t->layer.contentsRect = sheet_front(&t->sheet);
+    }
+    _tiles = all;
+    int dark = _tiles[0]->look & LOOK_DARK;
     _pill.frame = NSInsetRect(_view.bounds, -7, 0);  // as wide as the window, as macOS's own
     _pill.cornerRadius = height / 2;
-    _pill.backgroundColor = [NSColor colorWithWhite:_look & LOOK_DARK ? 1 : 0 alpha:_look & LOOK_DARK ? 0.2 : 0.12].CGColor;
+    _pill.backgroundColor = [NSColor colorWithWhite:dark ? 1 : 0 alpha:dark ? 0.2 : 0.12].CGColor;
     [CATransaction commit];
     os_unfair_lock_unlock(&_lock);
     [_item.button removeAllToolTips];
@@ -152,12 +209,13 @@ static NSString *spoken(void) {  // every tile, for VoiceOver
     const state_t *s = engine_lock();
     strip_layout(&s->config, &s->snapshot, &layout);
     BOOL same = !memcmp(&layout, &_layout, sizeof layout);  // a battery may have turned up
-    BOOL changed = same && strip_draw(&_sheet, &_layout, &s->config, &s->snapshot, s->now, _look);
+    int changed = 0;
+    for (Tiles *t in _tiles) changed |= same && strip_draw(&t->sheet, &_layout, &s->config, &s->snapshot, s->now, t->look);
     engine_unlock();
     if (changed) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        _layer.contentsRect = sheet_front(&_sheet);
+        for (Tiles *t in _tiles) t->layer.contentsRect = sheet_front(&t->sheet);
         [CATransaction commit];
     }
     os_unfair_lock_unlock(&_lock);

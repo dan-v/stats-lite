@@ -174,7 +174,12 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     [g_panel refresh];
 }
 
-- (void)screensRearranged:(NSNotification *)n { [g_panel dismiss]; }
+- (void)screensRearranged:(NSNotification *)n {
+    [g_panel dismiss];
+    // A new display gets its menu bar, and with it a copy of the item, a moment later.
+    [NSObject cancelPreviousPerformRequestsWithTarget:g_item selector:@selector(rebuild) object:nil];
+    [g_item performSelector:@selector(rebuild) withObject:nil afterDelay:2];
+}
 
 // ---- The menu bar item -----------------------------------------------------------------
 - (void)statusItemVisibilityChanged:(StatusItem *)item { [self tellEngine]; }

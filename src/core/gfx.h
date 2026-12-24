@@ -28,6 +28,7 @@ typedef struct {
     IOSurfaceRef surface;
     int w, h, frames, front;  // frame size in pixels; the frame on screen
     float scale;
+    void *held;               // for who draws: what each frame holds; from malloc, freed with the sheet
 } sheet_t;
 
 int sheet_resize(sheet_t *s, float w, float h, float scale, int frames);  // 1: reallocated and blank

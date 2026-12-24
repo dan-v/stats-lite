@@ -154,7 +154,7 @@ int sheet_resize(sheet_t *s, float w, float h, float scale, int frames) {
     s->w = (int)(w * scale), s->h = (int)(h * scale), s->frames = frames, s->scale = scale;
     return 1;
 }
-void sheet_free(sheet_t *s) { free((void *)s->surface); memset(s, 0, sizeof *s); }
+void sheet_free(sheet_t *s) { free((void *)s->surface); free(s->held); memset(s, 0, sizeof *s); }
 static canvas_t frame(const sheet_t *s, int i) { return (canvas_t){(uint32_t *)(void *)((screen_t *)(void *)s->surface + i), s->w, s->w, s->h, s->scale, NULL}; }
 canvas_t sheet_begin(sheet_t *s) { return frame(s, (s->front + 1) % s->frames); }
 canvas_t sheet_shown(const sheet_t *s, const canvas_t *back) { (void)back; return frame(s, s->front); }

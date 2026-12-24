@@ -197,6 +197,26 @@ static void updates_add_up_to_the_whole_picture(void) {
     sheet_free(&b);
 }
 
+// Every display has a sheet of its own, for its scale and its look. Two of these are alike.
+static void displays_do_not_mix_up_their_tiles(void) {
+    static const struct { float scale; int look; } display[] = {{2, 1}, {2, 1}, {1, 0}};
+    sheet_t s[3] = {{0}}, fresh = {0};
+    strip_layout_t l = layout(kAll);
+    double now = DEMO_NOW;
+    for (int d = 0; d < 3; d++) strip_reset(&s[d], &l, display[d].scale);
+    for (int i = 0; i < 9; i++, now += 2) {
+        g_mac.cpu = (float)(i % 4) / 4;
+        for (int d = 0; d < 3; d++) strip_draw(&s[d], &l, &g_config, &g_mac, now, display[d].look);
+    }
+    for (int d = 0; d < 3; d++) {
+        strip_reset(&fresh, &l, display[d].scale);
+        strip_draw(&fresh, &l, &g_config, &g_mac, now - 2, display[d].look);
+        CHECK(picture(&s[d]) == picture(&fresh));
+        sheet_free(&s[d]);
+    }
+    sheet_free(&fresh);
+}
+
 // A tile is as wide as "39%": at three digits the unit goes.
 static void full_is_shown_without_a_unit(void) {
     snapshot_t normal = g_mac;
@@ -247,6 +267,7 @@ int main(void) {
     RUN(what_nobody_can_see_is_not_drawn);
     RUN(bars_belong_to_fixed_times);
     RUN(network_bars_show_the_faster_direction);
+    RUN(displays_do_not_mix_up_their_tiles);
     RUN(full_is_shown_without_a_unit);
     RUN(an_icon_when_there_are_no_tiles);
     return report();
