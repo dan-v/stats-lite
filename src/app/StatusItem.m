@@ -117,6 +117,12 @@ static NSView *copy_in(NSView *view) {
     button.accessibilityLabel = @"Stats Lite";
     [NSWorkspace.sharedWorkspace addObserver:self forKeyPath:@"voiceOverEnabled" options:NSKeyValueObservingOptionInitial context:NULL];
     [self rebuild];
+    // macOS 27 sometimes takes up to half a minute to show a new item, and draws at full speed until
+    // it does. Another width ends that at once.
+    if (@available(macOS 27, *)) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        self->_item.length = self->_layout.width + 1;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ [self rebuild]; });
+    });
     return self;
 }
 
@@ -230,7 +236,9 @@ static NSView *copy_in(NSView *view) {
     NSStatusBarButton *button = _item.button;
     // macOS 27 may hand us a right click as if it were a left one, so ask the mouse too.
     BOOL right = e.type == NSEventTypeRightMouseDown || NSEvent.pressedMouseButtons & 2;
-    if (right || (e.modifierFlags | NSEvent.modifierFlags) & NSEventModifierFlagControl) {
+    NSEventModifierFlags held = e.modifierFlags | NSEvent.modifierFlags;
+    // Control and Option together are how VoiceOver is told to press something.
+    if (right || (held & NSEventModifierFlagControl && !(held & NSEventModifierFlagOption))) {
         NSEventType up = e.type == NSEventTypeLeftMouseDown ? NSEventTypeLeftMouseUp : NSEventTypeRightMouseUp;
         [[self.delegate menuForStatusItem:self] popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(button.bounds) + 4) inView:button];
         // The menu took the button's way up, for which the item still waits. Without one it would
