@@ -1,0 +1,46 @@
+name: probe
+
+on:
+  push:
+    branches: [claude/project-thread-v2n65l]
+
+permissions:
+  contents: read
+
+jobs:
+  screen:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: xcode-27, script: clicks}
+          - {system: xcode-27, script: displays}
+          - {system: xcode-27, script: fixes}
+          - {system: xcode-27, script: twice}
+          - {system: xcode-27, script: update}
+          - {system: xcode-27, script: voice}
+          - {system: xcode-27, script: vokeys}
+          - {system: xcode-27, script: full}
+          - {system: xcode-27, script: hides}
+          - {system: xcode-27, script: late}
+          - {system: xcode-27, script: hour}
+          - {system: macos-26, script: clicks}
+          - {system: macos-26, script: displays}
+          - {system: macos-26, script: fixes}
+          - {system: macos-26, script: twice}
+          - {system: macos-26, script: update}
+          - {system: macos-26, script: voice}
+          - {system: macos-26, script: vokeys}
+          - {system: macos-15, script: clicks}
+          - {system: macos-15, script: displays}
+          - {system: macos-15, script: fixes}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: make
+      - run: bash probe/${{ matrix.script }}.sh
+      - if: matrix.script == 'fixes'
+        run: make -k -j4 test 2>&1 | tail -40; tests/smoke.sh build/StatsLite.app 15
+      - if: matrix.script == 'menus' && matrix.system == 'macos-26'
+        run: bash probe/cores.sh

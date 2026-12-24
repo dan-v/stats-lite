@@ -1,0 +1,86 @@
+diff --git a/src/app/StatusItem.m b/src/app/StatusItem.m
+index 3f83ab6..74865c5 100644
+--- a/src/app/StatusItem.m
++++ b/src/app/StatusItem.m
+@@ -46,7 +46,15 @@
+ }
+ @end
+ 
++// For a test only: which variant this is, by bits.
++static int variant(void) {
++    static int v = -1;
++    if (v < 0) { const char *e = getenv("VARIANT"); v = e ? atoi(e) : 0; }
++    return v;
++}
++
+ @implementation StatusItem {
++    int _rebuilt;
+     NSStatusItem *_item;
+     TilesView *_view;
+     CALayer *_layer;
+@@ -60,7 +68,14 @@
+ - (instancetype)init {
+     self = [super init];
+     _lock = OS_UNFAIR_LOCK_INIT;
+-    _item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
++    CGFloat first = NSVariableStatusItemLength;
++    if (variant() & 2) {
++        const state_t *s = engine_lock();
++        strip_layout(&s->config, &s->snapshot, &_layout);
++        engine_unlock();
++        first = _layout.width;
++    }
++    _item = [NSStatusBar.systemStatusBar statusItemWithLength:first];
+     _item.autosaveName = @"StatsLite";
+     NSStatusBarButton *button = _item.button;
+     button.target = self;
+@@ -76,6 +91,10 @@
+     [button addSubview:_view];
+     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:button.window];
+     [self rebuild];
++    if (variant() & 32) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++        self->_item.length = self->_layout.width + 1;
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ self->_item.length = self->_layout.width; });
++    });
+     return self;
+ }
+ 
+@@ -90,12 +109,14 @@
+     _rebuilding = YES;
+     dispatch_async(dispatch_get_main_queue(), ^{
+         self->_rebuilding = NO;
++        if (variant() & 1 && self->_look == look_of_view(self->_view) && self->_layer.contentsScale == self->_item.button.window.backingScaleFactor) return;
+         [self rebuild];
+     });
+ }
+ 
+ - (void)rebuild {
+     if (!_layer) return;
++    _rebuilt++;
+     CGFloat scale = _item.button.window ? _item.button.window.backingScaleFactor : 2, height = NSHeight(_item.button.bounds);
+     os_unfair_lock_lock(&_lock);
+     _look = look_of_view(_view);
+@@ -106,18 +127,22 @@
+     engine_unlock();
+     [CATransaction begin];
+     [CATransaction setDisableActions:YES];
+-    _item.length = _layout.width;
++    if (!(variant() & 8) || _item.length != _layout.width) _item.length = _layout.width;
+     _layer.contentsScale = scale;
+     _layer.frame = CGRectMake(0, round((height - STRIP_HEIGHT) / 2 * scale) / scale, _layout.width, STRIP_HEIGHT);
+     _layer.contents = (__bridge id)_sheet.surface;
+     _layer.contentsRect = sheet_front(&_sheet);
+     [CATransaction commit];
+     os_unfair_lock_unlock(&_lock);
++    if (variant() & 4) return;
+     [_item.button removeAllToolTips];
+     [_item.button addToolTipRect:NSMakeRect(0, 0, _layout.width, height) owner:self userData:NULL];
+ }
+ 
+ - (void)draw {
++    static double born;
++    if (!born) born = CACurrentMediaTime();
++    if (variant() & 16 && CACurrentMediaTime() - born < 4) return;
+     strip_layout_t layout;
+     os_unfair_lock_lock(&_lock);
+     const state_t *s = engine_lock();
