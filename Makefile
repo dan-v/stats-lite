@@ -6,6 +6,7 @@
 #   make threads    the engine and everybody around it, under the thread sanitizer
 #   make leaks      what the tests, the core on this Mac and the app leave behind (about 2 min)
 #   make pictures   docs/*.png, from invented data
+#   make looks      whether anything looks different than in the last commit, or in SINCE=<commit>
 #   make lint       a strict reading of the code: warnings, static analysis, whitespace (under a minute)
 #   make check      our readings next to those of Apple's own tools (about a minute)
 #   make bench      what the core costs, without the app (about 3 minutes)
@@ -59,9 +60,9 @@ dev:
 TESTS     := $(patsubst tests/%,%,$(basename $(wildcard tests/test_*.[cm] tests/fuzz_*.c)))
 SANITIZE  ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 TESTDIR   ?= build/tests
-TESTFLAGS := -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) -O1 -g $(WARNINGS) $(SANITIZE)
 # What a test may include. The app's own files and the invented machine belong to it, too.
 TESTDEPS  := $(wildcard tests/*.h tools/*.[ch] src/app/*.[hm])
+TESTFLAGS := -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) -O1 -g $(WARNINGS) $(SANITIZE)
 
 test: $(TESTS:%=$(TESTDIR)/%.ok)
 
@@ -159,7 +160,21 @@ build/snapshot: tools/snapshot.c tools/demo.c $(CORE) src/core/*.h tools/demo.h 
 	@mkdir -p $(dir $@)
 	clang $(CFLAGS) -Itools $< tools/demo.c $(CORE) $(LDFLAGS) -framework ImageIO -o $@
 
+# Both versions draw the same invented Mac on this one, so every pixel should be the same. The
+# tool is today's; the core and the invented Mac are those of their time. Every run gets a
+# folder of its own, with the pictures of both in it to look at.
+SINCE ?= HEAD
+LOOK   = clang -I$(1)/src/core $(filter-out -Isrc/core,$(CFLAGS)) -I$(1)/tools tools/snapshot.c $(1)/tools/demo.c $(1)/src/core/*.c $(LDFLAGS) -framework ImageIO
+
+looks:
+	@mkdir -p build
+	@d=$$(mktemp -d build/looks.XXXXXX) && mkdir $$d/old $$d/before $$d/now && \
+	git archive $(SINCE) src/core tools/demo.c tools/demo.h | tar -xf - -C $$d/old && \
+	$(call LOOK,$$d/old) -o $$d/draw-before && $(call LOOK,.) -o $$d/draw-now && \
+	$$d/draw-before --all $$d/before && $$d/draw-now --all $$d/now && \
+	diff -rq $$d/before $$d/now && echo "all $$(ls $$d/now | wc -l | tr -d ' ') pictures are as in $(SINCE)"
+
 clean:
 	rm -rf build
 
-.PHONY: all install dev test tests threads leaks lint whitespace check bench cost cost-accept pictures clean
+.PHONY: all install dev test tests threads leaks lint whitespace check bench cost cost-accept pictures looks clean

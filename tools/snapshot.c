@@ -2,6 +2,7 @@
 // they never show anything about the machine they were made on.
 //
 //   snapshot <directory>
+//   snapshot --all <directory>   every page and tile in many states, one picture each, for `make looks`
 #include "demo.h"
 #include "history.h"
 #include "panel.h"
@@ -12,6 +13,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define SCALE 2
 #define GAP 14  // points
@@ -106,13 +108,82 @@ static int strips(const char *directory, const char *name, const char *const *ti
     return save(&all, directory, name, look);
 }
 
+// ---- Everything, to compare one version of the code with another ------------------------
+static int one_panel(const char *directory, const char *state, view_t v, float height) {
+    region_t region[MAX_REGIONS];
+    canvas_t c = blank(PANEL_WIDTH, height);
+    char name[96];
+    g_state.page = v.page;
+    g_state.apps = demo_apps((usage_t)v.page, g_state.app, APP_ROWS);
+    g_state.apps_ready = 1;
+    if (v.hover == R_APP) v.hover_index = g_state.app[0].pid;
+    if (v.focus == R_APP) v.focus_index = g_state.app[1].pid;
+    panel_draw(&c, &v, &g_state, region, NULL, NULL, NULL);
+    snprintf(name, sizeof name, "%s-%s%s", metric_name((metric_t)v.page), state, v.look & LOOK_CONTRAST ? "-contrast" : "");
+    return save(&c, directory, name, v.look);
+}
+
+static int everything(const char *directory) {
+    static const char *const range[] = {"5m", "1h", "24h", "7d"}, *const style[] = {"", "number", "graph", "both"};
+    static const char *const part[] = {[R_TILE] = "tile", [R_RANGE] = "range", [R_CHART] = "chart", [R_APP] = "app",
+                                       [R_ACTIVITY_MONITOR] = "activity-monitor", [R_SETTINGS] = "settings"};
+    static const int page[] = {M_CPU, M_GPU, M_MEMORY, M_NETWORK, M_DISK, M_POWER};
+    static const char *const tiles[] = {
+        "none", "cpu:number,gpu:number,memory:number,network:number,disk:number,power:number,temperature:number,battery:number",
+        "cpu:graph,gpu:graph,memory:graph,network:graph,disk:graph,power:graph,temperature:graph,battery:graph",
+        "cpu:both,gpu:both,memory:both,network:both,disk:both,power:both,temperature:both,battery:both",
+    };
+    char name[96];
+    int ok = 1;
+    for (int look = 0; look <= (LOOK_DARK | LOOK_CONTRAST); look++) {
+        for (int p = 0; p < 6; p++) ok &= one_panel(directory, "5m", (view_t){.page = page[p], .look = look}, PANEL_HEIGHT);
+        for (int s = 1; s < 4; s++) {
+            snprintf(name, sizeof name, "menubar-%s%s", style[s], look & LOOK_CONTRAST ? "-contrast" : "");
+            ok &= strips(directory, name, &tiles[s], 1, look);
+        }
+    }
+    for (int look = 0; look <= LOOK_DARK; look++) {
+        for (int p = 0; p < 6; p++) {
+            for (int r = RANGE_HOUR; r < RANGE_COUNT; r++) {
+                snprintf(name, sizeof name, "%s-pointed-at", range[r]);
+                ok &= one_panel(directory, name, (view_t){.page = page[p], .look = look, .range = (range_t)r, .hover = R_CHART, .hover_x = 129}, PANEL_HEIGHT);
+            }
+            ok &= one_panel(directory, "small-screen", (view_t){.page = page[p], .look = look, .clock_12h = 1}, PANEL_MIN_HEIGHT);
+        }
+        for (int k = R_TILE; k < R_TEXT; k++) {
+            snprintf(name, sizeof name, "mouse-on-%s", part[k]);
+            ok &= one_panel(directory, name, (view_t){.page = M_CPU, .look = look, .hover = (region_kind_t)k, .hover_index = 1}, PANEL_HEIGHT);
+            snprintf(name, sizeof name, "keyboard-on-%s", part[k]);
+            ok &= one_panel(directory, name, (view_t){.page = M_CPU, .look = look, .focus = (region_kind_t)k, .focus_index = 1}, PANEL_HEIGHT);
+        }
+        ok &= strips(directory, "menubar-none", tiles, 1, look);
+    }
+    // A Mac in trouble, and bars without colors.
+    snapshot_t *s = &g_state.snapshot;
+    s->mem_pressure = 4;
+    s->battery = 0.05f;
+    s->plugged_in = 0;
+    s->disk_free /= 20;
+    s->disk_purgeable = 0;
+    for (int look = 0; look <= LOOK_DARK; look++) {
+        for (int p = 0; p < 6; p++) ok &= one_panel(directory, "trouble", (view_t){.page = page[p], .look = look}, PANEL_HEIGHT);
+        g_state.config.monochrome = 0;
+        ok &= strips(directory, "menubar-trouble", &tiles[3], 1, look);
+        g_state.config.monochrome = 1;
+        ok &= strips(directory, "menubar-trouble-plain", &tiles[3], 1, look);
+    }
+    return ok;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) return fprintf(stderr, "usage: snapshot <directory>\n"), 2;
+    int all = argc == 3 && !strcmp(argv[1], "--all");
+    if (argc != 2 && !all) return fprintf(stderr, "usage: snapshot [--all] <directory>\n"), 2;
     config_default(&g_state.config);
     demo_snapshot(&g_state.snapshot);
     demo_history();
     g_state.now = DEMO_NOW;
     g_state.unix_now = DEMO_UNIX;
+    if (all) return !everything(argv[2]);
     static const char *const tiles[] = {"cpu:both,gpu:both,memory:both,disk:both", "cpu:number,gpu:number,memory:number,network:number,temperature:number",
                                         "network:both,power:both,temperature:both,battery:both"};
     static const int front[] = {M_CPU, M_MEMORY, M_NETWORK}, rest[] = {M_GPU, M_DISK, M_POWER};
