@@ -34,7 +34,7 @@ LDFLAGS  := -arch $(ARCH) -mmacosx-version-min=$(MINOS) -flto -Wl,-dead_strip -W
 
 all: $(APP)
 
-$(BIN): $(CORE) $(APPSRC) src/core/*.h Makefile
+$(BIN): $(CORE) $(APPSRC) $(wildcard src/*/*.h) Makefile
 	@mkdir -p $(dir $@)
 	clang $(OBJCFLAGS) $(APPSRC) $(CORE) $(LDFLAGS) -o $@
 	$(STRIP) $@
@@ -60,6 +60,8 @@ TESTS     := $(patsubst tests/%,%,$(basename $(wildcard tests/test_*.[cm] tests/
 SANITIZE  ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 TESTDIR   ?= build/tests
 TESTFLAGS := -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) -O1 -g $(WARNINGS) $(SANITIZE)
+# What a test may include. The app's own files and the invented machine belong to it, too.
+TESTDEPS  := $(wildcard tests/*.h tools/*.[ch] src/app/*.[hm])
 
 test: $(TESTS:%=$(TESTDIR)/%.ok)
 
@@ -86,16 +88,16 @@ $(TESTDIR)/core/%.o: src/core/%.c src/core/*.h Makefile
 $(TESTDIR)/libcore.a: $(CORE:src/core/%.c=$(TESTDIR)/core/%.o)
 	@rm -f $@ && ar rc $@ $^ 2>/dev/null
 
-$(TESTDIR)/test_preferences: tests/test_preferences.m src/app/Preferences.m $(TESTDIR)/libcore.a tests/test.h
+$(TESTDIR)/test_preferences: tests/test_preferences.m $(TESTDIR)/libcore.a $(TESTDEPS)
 	@clang $(TESTFLAGS) -fobjc-arc $< src/app/Preferences.m $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
-$(TESTDIR)/test_window: tests/test_window.m src/app/PanelWindow.m src/app/Look.h $(TESTDIR)/libcore.a tests/test.h tools/demo.c
+$(TESTDIR)/test_window: tests/test_window.m $(TESTDIR)/libcore.a $(TESTDEPS)
 	@clang $(TESTFLAGS) -fobjc-arc $< tools/demo.c $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
-$(TESTDIR)/test_%: tests/test_%.c $(TESTDIR)/libcore.a tests/test.h tools/demo.c
+$(TESTDIR)/test_%: tests/test_%.c $(TESTDIR)/libcore.a $(TESTDEPS)
 	@clang $(TESTFLAGS) $< tools/demo.c $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
-$(TESTDIR)/fuzz_%: tests/fuzz_%.c $(TESTDIR)/libcore.a tests/test.h tests/fuzz.h
+$(TESTDIR)/fuzz_%: tests/fuzz_%.c $(TESTDIR)/libcore.a $(TESTDEPS)
 	@clang $(TESTFLAGS) $< $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
 .SECONDARY:
@@ -132,7 +134,7 @@ bench: build/bench
 	./build/bench ops
 	./build/bench engine
 
-build/bench: bench/bench.c bench/app.h bench/meter.h tools/demo.c $(CORE) src/core/*.h Makefile
+build/bench: bench/bench.c bench/app.h bench/meter.h tools/demo.c tools/demo.h $(CORE) src/core/*.h Makefile
 	@mkdir -p $(dir $@)
 	clang $(CFLAGS) -Itools $< tools/demo.c $(CORE) $(LDFLAGS) -o $@
 
@@ -146,7 +148,7 @@ cost: build/cost/cost
 cost-accept: build/cost/cost
 	./$< bench/cost.txt --accept
 
-build/cost/cost: bench/cost.c bench/app.h tools/demo.c $(CORE) src/core/*.h Makefile
+build/cost/cost: bench/cost.c bench/app.h tools/demo.c tools/demo.h $(CORE) src/core/*.h Makefile
 	@$(MAKE) TESTDIR=build/cost SANITIZE="$(COSTFLAGS)" build/cost/libcore.a
 	clang $(CFLAGS) -Itools $< tools/demo.c build/cost/libcore.a $(LDFLAGS) -o $@
 
