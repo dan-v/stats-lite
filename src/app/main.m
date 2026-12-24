@@ -158,6 +158,7 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     BOOL there = !list;
     for (NSDictionary *w in (__bridge NSArray *)list) there |= [w[(__bridge id)kCGWindowLayer] intValue] == kCGMainMenuWindowLevel;
     if (list) CFRelease(list);
+    if (!there) [self lookForMenuBarIn:60];  // the setting that hides it can be turned off, and nothing says that either
     if (there != _barHidden) return;
     _barHidden = !there;
     [self conditionsChanged:nil];
