@@ -111,7 +111,6 @@ void gfx_clear(const canvas_t *c, float x, float y, float w, float h) {
     }
     k->n = n;
 }
-void gfx_set(const canvas_t *c, float x, float y, float w, float h, color_t color) { (void)color; gfx_clear(c, x, y, w, h); }
 void gfx_copy(const canvas_t *c, const canvas_t *from, float x, float y, float w, float h) {
     gfx_clear(c, x, y, w, h);
     const screen_t *k = screen_of(from);
@@ -123,6 +122,10 @@ static void box(const canvas_t *c, int what, float x, float y, float w, float h,
     if (!blind(c, what, AT(x, y, w, h), &radius, sizeof radius, color)) add(c, BOX, x, y, w, h, color);
 }
 void gfx_fill(const canvas_t *c, float x, float y, float w, float h, color_t color) { box(c, 20, x, y, w, h, 0, color); }
+void gfx_set(const canvas_t *c, float x, float y, float w, float h, color_t color) {
+    gfx_clear(c, x, y, w, h);
+    if (w > 0 && h > 0) gfx_fill(c, x, y, w, h, color);
+}
 void gfx_round(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color) { box(c, 21, x, y, w, h, radius, color); }
 void gfx_card(const canvas_t *c, float x, float y, float w, float h, float radius, color_t color) { box(c, 21, x, y, w, h, radius, color); }
 void gfx_ring(const canvas_t *c, float x, float y, float w, float h, float radius, float thick, color_t color) {
@@ -333,8 +336,8 @@ static void past(range_t range) {
 
 static void apps(int n) {
     static const app_t some[] = {
-        {"Xcode", 0, 0, 501, 14, 1}, {"Safari", 0, 0, 502, 1, 1}, {"\xc3\x9c" "bersicht", 0, 0, 503, 1, 1}, {"kernel_task", 0, 0, 0, 1, 0},
-        {"Mail", 0, 0, 505, 2, 1}, {"Music", 0, 0, 506, 1, 1}, {"Notes", 0, 0, 507, 1, 1}, {"Maps", 0, 0, 508, 1, 1}, {"Clock", 0, 0, 509, 1, 1},
+        {"Xcode", 0, 0, 501, 1}, {"Safari", 0, 0, 502, 1}, {"\xc3\x9c" "bersicht", 0, 0, 503, 1}, {"kernel_task", 0, 0, 0, 0},
+        {"Mail", 0, 0, 505, 1}, {"Music", 0, 0, 506, 1}, {"Notes", 0, 0, 507, 1}, {"Maps", 0, 0, 508, 1}, {"Clock", 0, 0, 509, 1},
     };
     static const float share[] = {1, 0.5f, 0.25f, 0.2f, 0.15f, 0.1f, 0.08f, 0.06f, 0.05f};
     static const struct { float first, second; } most[PAGE_COUNT] = {
@@ -941,11 +944,18 @@ static strip_layout_t g_layout;
 
 static const char *tile(int i) { return read_box(screen_of(&(canvas_t){.px = frame(&g_sheet, g_sheet.front).px}), g_layout.tile[i].x, 0, g_layout.tile[i].w, STRIP_HEIGHT); }
 
-static const mark_t *picture(int i, what_t what, color_t color) {
+// How high the bar that is `back` from the newest is filled, as a share of its track. -1: it has not this color.
+static float bar(int i, float y, float h, int back, color_t color) {
     const screen_t *k = screen_of(&(canvas_t){.px = frame(&g_sheet, g_sheet.front).px});
-    for (int j = 0; j < k->n; j++)
-        if (k->mark[j].what == what && k->mark[j].color == color && inside(&k->mark[j], g_layout.tile[i].x, 0, g_layout.tile[i].w, STRIP_HEIGHT)) return &k->mark[j];
-    return NULL;
+    const tile_t *t = &g_layout.tile[i];
+    float x = t->x + t->w - 5.5f - 4 * (float)back, low = 100, high = 0, fill = -1;
+    for (int j = 0; j < k->n; j++) {
+        const mark_t *m = &k->mark[j];
+        if (m->what != BOX || m->x0 > x || m->x1 < x || m->x1 - m->x0 > 7 || m->y0 < y || m->y1 > y + h) continue;
+        low = fminf(low, m->y0), high = fmaxf(high, m->y1);
+        if (m->color == color) fill = m->y1 - m->y0;
+    }
+    return fill < 0 ? -1 : fill / (high - low);
 }
 
 static void menu_bar(const char *tiles) {
@@ -958,7 +968,7 @@ static void menu_bar(const char *tiles) {
 }
 
 static void the_menu_bar_says_the_same(void) {
-    static const char *const both[] = {"CPU 39%", "GPU 12%", "RAM 75%", CH_DOWN "1.2M " CH_UP "84K", "SSD 70%", "PWR 18W", ("TMP 62" CH_DEGREE), "BAT 83%"};
+    static const char *const both[] = {"CPU 39%", "GPU 12%", "RAM 75%", CH_UP " 84K " CH_DOWN " 1.2M", "SSD 70%", "PWR 18W", ("TMP 62" CH_DEGREE), "BAT 83%"};
     static const char *const graph[] = {"CPU", "GPU", "RAM", CH_DOWN "1.2M", "SSD", "PWR", "TMP", "BAT"};
     usual();
     past(RANGE_LIVE);
@@ -976,16 +986,14 @@ static void the_menu_bar_draws_the_same(void) {
     const theme_t *t = theme(0);
     usual();
     past(RANGE_LIVE);
-    menu_bar("cpu:both,network:both,disk:both,battery:both,temperature:graph");
-    const mark_t *cpu = picture(0, GRAPH, t->metric[M_CPU]), *in = picture(1, GRAPH, t->metric[M_NETWORK]), *out = picture(1, GRAPH, t->ink2);
-    const mark_t *heat = picture(4, GRAPH, t->metric[M_TEMPERATURE]);
-    CHECK_NEAR(cpu ? cpu->level[SAMPLES - 1] : -1, 0.6, 0.01);
-    CHECK_NEAR(cpu ? cpu->level[0] : -1, 0.2, 0.01);  // the last three minutes
-    CHECK_NEAR(in ? in->level[SAMPLES - 1] : -1, 0.6, 0.01);
-    CHECK_NEAR(out ? out->level[SAMPLES - 1] : -1, 0.3, 0.01);
-    CHECK_NEAR(heat ? heat->level[SAMPLES - 1] : -1, (60 - 30) / 80.0, 0.01);
-    CHECK_NEAR(across(picture(2, BOX, t->metric[M_DISK])) / across(picture(2, BOX, t->track)), 0.7, 0.02);
-    CHECK_NEAR(across(picture(3, BOX, t->metric[M_BATTERY])) / across(picture(3, BOX, t->track)), 0.83, 0.02);
+    menu_bar("cpu:both,network:both,disk:both,battery:graph,temperature:graph");
+    CHECK_NEAR(bar(0, 0, 22, 0, t->metric[M_CPU]), 0.6, 0.04);
+    CHECK_NEAR(bar(0, 0, 22, 7, t->metric[M_CPU]), 0.2, 0.04);  // three minutes ago
+    CHECK_NEAR(bar(1, 0, 11, 0, t->metric[M_NETWORK]), log10(3e6 / 1e3) / 6, 0.07);  // out above in, like the numbers
+    CHECK_NEAR(bar(1, 11, 11, 0, t->metric[M_NETWORK]), log10(6e6 / 1e3) / 6, 0.07);
+    CHECK_NEAR(bar(2, 0, 22, 0, t->metric[M_DISK]), 0.7, 0.04);
+    CHECK_NEAR(bar(3, 0, 22, 0, t->metric[M_BATTERY]), 0.83, 0.04);
+    CHECK_NEAR(bar(4, 0, 22, 0, t->metric[M_TEMPERATURE]), (60 - 30) / 80.0, 0.06);
 }
 
 static void the_menu_bar_warns(void) {
@@ -997,10 +1005,10 @@ static void the_menu_bar_warns(void) {
     menu_bar("battery:both,memory:both,cpu:both");
     CHECK_STR(tile(0), "BAT! 15%");
     CHECK_STR(tile(1), "RAM! 75%");
-    CHECK(picture(0, BOX, t->attention[WARNING]) && picture(1, GRAPH, t->attention[CRITICAL]));
+    CHECK(bar(0, 0, 22, 0, t->attention[WARNING]) > 0 && bar(1, 0, 22, 0, t->attention[CRITICAL]) > 0);
     g_state.config.monochrome = 1;  // color only where it is needed
     menu_bar("cpu:both,memory:both");
-    CHECK(picture(0, GRAPH, t->ink) && !picture(0, GRAPH, t->metric[M_CPU]) && picture(1, GRAPH, t->attention[CRITICAL]));
+    CHECK(bar(0, 0, 22, 0, t->ink) > 0 && bar(1, 0, 22, 0, t->attention[CRITICAL]) > 0);
     g_state.snapshot = kMac;
     g_state.snapshot.cpu_temp = 0;
     menu_bar("temperature:both");

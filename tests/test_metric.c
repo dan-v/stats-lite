@@ -89,6 +89,19 @@ static void scales_are_round_and_large_enough(void) {
     CHECK(metric_scale(M_CPU, 0.1f) == 1);
 }
 
+// In the menu bar the same height always means the same, and full means full.
+static void bars_have_a_fixed_scale(void) {
+    CHECK(metric_share(M_CPU, 0.4f) == 0.4f && metric_share(M_GPU, 1) == 1 && metric_share(M_MEMORY, 0) == 0);
+    CHECK(fabsf(metric_share(M_TEMPERATURE, 70) - 0.5f) < 0.001f);
+    static const struct { metric_t m; float least, most; } open_ended[] = {{M_NETWORK, 1e3f, 5e8f}, {M_POWER, 2, 500}};
+    for (int i = 0; i < 2; i++) {
+        metric_t m = open_ended[i].m;
+        CHECK(metric_share(m, 0) == 0 && isnan(metric_share(m, NAN)));
+        for (float v = open_ended[i].least; v < open_ended[i].most; v *= 1.2f)
+            CHECK(metric_share(m, v * 1.2f) > metric_share(m, v) && metric_share(m, v) >= 0 && metric_share(m, v * 1.1f) < 0.995f);
+    }
+}
+
 int main(void) {
     config_default(&g_config);
     RUN(numbers_fit_a_tile);
@@ -96,5 +109,6 @@ int main(void) {
     RUN(sentences);
     RUN(what_deserves_attention);
     RUN(scales_are_round_and_large_enough);
+    RUN(bars_have_a_fixed_scale);
     return report();
 }

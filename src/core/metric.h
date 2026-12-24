@@ -26,3 +26,7 @@ float metric_fraction(metric_t m, const snapshot_t *s);  // for the gauge
 int metric_series(metric_t m, series_t out[2]);          // returns how many: 1 or 2
 float metric_scale(metric_t m, float peak);              // the value at the top of the graph
 float metric_floor(metric_t m);                          // the value at the bottom
+
+// The height of a bar in the menu bar, 0 .. 1. What has no maximum gets a fixed scale on which
+// equal steps are equal factors: a bar means the same at any time, and never looks full up.
+float metric_share(metric_t m, float v);

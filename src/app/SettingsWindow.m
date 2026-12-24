@@ -178,7 +178,7 @@ static void say(NSTextField *note, NSString *text) {
     NSGridView *form = [NSGridView gridViewWithViews:@[
         @[label(@"Update every:", 13, NSColor.labelColor),
           [self choice:@[@"1 s", @"2 s", @"5 s"] selected:_config.refresh == 1 ? 0 : _config.refresh == 5 ? 2 : 1 name:@"Update every" action:@selector(refreshChanged:)]],
-        @[label(@"Graphs:", 13, NSColor.labelColor), [self choice:@[@"Color", @"Plain"] selected:_config.monochrome name:@"Graphs" action:@selector(colorChanged:)]],
+        @[label(@"Bars:", 13, NSColor.labelColor), [self choice:@[@"Color", @"Plain"] selected:_config.monochrome name:@"Bars" action:@selector(colorChanged:)]],
         @[label(@"Temperature:", 13, NSColor.labelColor), [self choice:@[@"°C", @"°F"] selected:_config.fahrenheit name:@"Temperature" action:@selector(unitChanged:)]],
         @[label(@"Notify when:", 13, NSColor.labelColor), alertList],
         @[NSGridCell.emptyContentView, login],
@@ -220,7 +220,7 @@ static void say(NSTextField *note, NSString *text) {
         dot.contentTintColor = color_of(m);
         content = [NSStackView stackViewWithViews:@[dot, label(name, 13, NSColor.labelColor)]];
     } else {  // the segments are the values of style_t, after "Off"
-        NSSegmentedControl *style = [self choice:@[@"Off", @"Number", metric_has_graph(m) ? @"Graph" : @"Bar", @"Both"]
+        NSSegmentedControl *style = [self choice:@[@"Off", @"Number", metric_has_graph(m) ? @"Bars" : @"Bar", @"Both"]
                                         selected:_row[row].style name:name action:@selector(styleChanged:)];
         style.controlSize = NSControlSizeSmall;
         style.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];

@@ -76,41 +76,67 @@ static uint64_t picture(const sheet_t *s) {  // a hash of the front frame
     return h;
 }
 
-static uint32_t corner(const sheet_t *s, const strip_layout_t *l) {  // where the first tile's graph reaches 100% now
+// Of the first tile's bar that is `back` from the newest: how many rows are filled.
+static int filled(const sheet_t *s, const strip_layout_t *l, int back, color_t color) {
+    int rows = 0;
     IOSurfaceLock(s->surface, kIOSurfaceLockReadOnly, NULL);
-    size_t x = (size_t)(sheet_front(s).origin.x * (double)IOSurfaceGetWidth(s->surface) + 0.5) + (size_t)((l->tile[0].x + l->tile[0].w) * s->scale) - 1;
-    uint32_t px = ((const uint32_t *)IOSurfaceGetBaseAddress(s->surface))[(size_t)(11.5f * s->scale) * IOSurfaceGetBytesPerRow(s->surface) / 4 + x];
+    size_t row = IOSurfaceGetBytesPerRow(s->surface) / 4;
+    size_t x = (size_t)(sheet_front(s).origin.x * (double)IOSurfaceGetWidth(s->surface) + 0.5) + (size_t)((l->tile[0].x + l->tile[0].w - 5.5f - 4 * (float)back) * s->scale);
+    const uint32_t *px = (const uint32_t *)IOSurfaceGetBaseAddress(s->surface) + x;
+    for (int y = 0; y < s->h; y++) rows += px[(size_t)y * row] == color;
     IOSurfaceUnlock(s->surface, kIOSurfaceLockReadOnly, NULL);
-    return px;
+    return rows;
 }
 
-// Changes far below a pixel do not count; the top of a graph and its gaps do.
+// Changes below a pixel do not count. Full is full, and almost full is not.
 static void what_nobody_can_see_is_not_drawn(void) {
     sheet_t s = {0};
     strip_layout_t l = layout("memory:graph");
-    double now = DEMO_NOW;
+    color_t color = theme(1)->metric[M_MEMORY];
+    double now = 24 * 1000;  // a bar has just ended
+    g_mac.mem_pressure = 1;
     history_open(NULL);
     history_add(H_MEMORY, now, DEMO_UNIX, 400, 0.6f);
     strip_reset(&s, &l, 2);
     CHECK(draw(&s, &l, now));
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 12; i++) {
         history_add(H_MEMORY, now += 2, DEMO_UNIX, 2, 0.6f + 0.0004f * (float)(i % 3));
         CHECK(!draw(&s, &l, now));
     }
-    history_add(H_MEMORY, now += 2, DEMO_UNIX, 2, 0.62f);
+    history_add(H_MEMORY, now += 2, DEMO_UNIX, 2, 0.7f);
     CHECK(draw(&s, &l, now));
+    int most = 0;
+    for (int i = 0; i < 4; i++) {
+        static const float v[] = {1, 0.99f, 0.001f, 0};
+        history_open(NULL);
+        history_add(H_MEMORY, now, DEMO_UNIX, 400, v[i]);
+        CHECK(draw(&s, &l, now));
+        int rows = filled(&s, &l, 0, color);
+        if (!i) most = rows;
+        CHECK(rows == (i == 0 ? 19 : i == 1 ? most - 1 : i == 2 ? 1 : 0));
+    }
+    sheet_free(&s);
+}
 
+// A bar shows the highest reading of its 24 seconds, however short, and only the last one still grows.
+static void bars_belong_to_fixed_times(void) {
+    sheet_t s = {0};
+    strip_layout_t l = layout("cpu:graph");
+    color_t color = theme(1)->metric[M_CPU];
+    double now = 24 * 1000;
     history_open(NULL);
-    history_add(H_MEMORY, now, DEMO_UNIX, 400, 1);
-    CHECK(draw(&s, &l, now));
-    uint32_t top = corner(&s, &l);
-    CHECK(top >> 24 > 250);
-    history_open(NULL);
-    history_add(H_MEMORY, now, DEMO_UNIX, 400, 0.99f);
-    CHECK(draw(&s, &l, now));
-    CHECK(corner(&s, &l) != top);
-    CHECK(draw(&s, &l, now + 20));  // nothing for so long
-    CHECK(corner(&s, &l) == 0);
+    history_add(H_CPU, now, DEMO_UNIX, 400, 0.1f);
+    history_add(H_CPU, now + 1, DEMO_UNIX, 1, 1);  // the first second of a new bar
+    history_add(H_CPU, now + 24, DEMO_UNIX, 23, 0.1f);
+    strip_reset(&s, &l, 2);
+    for (int i = 1; i <= 24 * 9; i++) {
+        if (i > 24) history_add(H_CPU, now + i, DEMO_UNIX + i, 1, 0.1f);
+        int moved = draw(&s, &l, now + i), at = (i - 1) / 24;
+        CHECK(moved == (i == 1 || (i % 24 == 1 && i > 1)));
+        for (int back = 0; back < 8; back++) CHECK(filled(&s, &l, back, color) == (back == at ? 19 : 1));
+    }
+    CHECK(draw(&s, &l, now + 24 * 20));  // nothing for so long
+    for (int back = 0; back < 8; back++) CHECK(filled(&s, &l, back, color) == 0);
     sheet_free(&s);
 }
 
@@ -176,6 +202,7 @@ int main(void) {
     RUN(only_changes_are_drawn);
     RUN(updates_add_up_to_the_whole_picture);
     RUN(what_nobody_can_see_is_not_drawn);
+    RUN(bars_belong_to_fixed_times);
     RUN(full_is_shown_without_a_unit);
     RUN(an_icon_when_there_are_no_tiles);
     return report();

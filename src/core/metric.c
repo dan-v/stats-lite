@@ -126,3 +126,11 @@ float metric_scale(metric_t m, float peak) {
 }
 
 float metric_floor(metric_t m) { return m == M_TEMPERATURE ? 30 : 0; }
+
+float metric_share(metric_t m, float v) {
+    switch (m) {
+    case M_NETWORK: return v < 1e3f ? 0 : log10f(v / 1e3f) / 6;  // 1 KB/s to 1 GB/s
+    case M_POWER: return v < 2 ? 0 : log10f(v / 2) / 2.5f;       // 2 to 630 W
+    default: return (v - metric_floor(m)) / (metric_scale(m, 0) - metric_floor(m));
+    }
+}

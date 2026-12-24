@@ -1,5 +1,5 @@
 // strip: the picture in the menu bar. Every metric has a tile: its label and number, and
-// right below them, between the same edges, the history of exactly that number.
+// beside them, in the same capsule, bars with the history of exactly that number.
 #pragma once
 #include "gfx.h"
 #include "metric.h"

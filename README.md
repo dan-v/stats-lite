@@ -1,10 +1,10 @@
 # Stats Lite
 
-A menu bar system monitor for Apple silicon Macs that costs next to nothing to run: CPU, GPU, memory, network, disk, power, temperature and battery, each with its number right above its graph.
+A menu bar system monitor for Apple silicon Macs that costs next to nothing to run: CPU, GPU, memory, network, disk, power, temperature and battery, each with its number and its last three minutes in one capsule.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/menubar-dark.png">
-  <img src="docs/menubar-light.png" width="322" alt="Menu bar tiles: numbers with graphs below them, numbers only, and a mix with network, power and battery">
+  <img src="docs/menubar-light.png" width="362" alt="Menu bar tiles: capsules with a number and eight bars, numbers only, and a mix with network, power and battery">
 </picture>
 
 <picture>
@@ -42,21 +42,23 @@ open "/Applications/Stats Lite.app"
 
 ## Use
 
-- **Menu bar.** Every metric is a tile: a number, a graph of the last few minutes, or both. Point at a tile for a sentence about it.
+- **Menu bar.** Every metric is a tile: a number, bars for the last three minutes, or both. Each bar is the highest reading of 24 seconds, and the faint track behind it shows how far it could go: a full bar is 100%. Point at a tile for a sentence about it.
 - **Click a tile** for the panel, open on that metric: the number, its graph over 5 minutes, an hour, a day or a week, the facts behind it, and the apps that use the most. Point at the graph to read a moment. On the CPU page, over an hour or more, it also names the app that kept the CPU busy then.
 - **Click an app** in the panel to quit it or to show it in Finder. Hold Option to force it to quit.
-- **Right-click** the tiles for the settings: which tiles and in what order, an update every 1, 2 or 5 seconds (5 in Low Power Mode), color or plain graphs, °C or °F, notifications, open at login.
+- **Right-click** the tiles for the settings: which tiles and in what order, an update every 1, 2 or 5 seconds (5 in Low Power Mode), color or plain bars, °C or °F, notifications, open at login.
 - **Keyboard**, in the panel: the left and right arrows turn pages, up and down go through the apps, Tab moves on, Return presses, Esc closes, Cmd-comma opens the settings. Tiles, panel and settings have descriptions for VoiceOver.
 
-| Tile | Number | Below it |
+| Tile | Number | Beside it |
 |---|---|---|
-| CPU, GPU | how busy, 100% is all cores | graph |
-| RAM | share of the memory in use | graph |
-| ↓ ↑ | network, bytes a second in and out: 84K, 1.2M | graph, with a second line for out |
-| SSD | share of the startup disk in use | bar |
-| PWR | watts the whole Mac uses | graph |
-| TMP | average temperature of the CPU cores | graph |
-| BAT | charge of the battery | bar |
+| CPU, GPU | how busy, 100% is all cores | 8 bars |
+| RAM | share of the memory in use | 8 bars |
+| ↓ ↑ | network, bytes a second in and out: 84K, 1.2M | 8 bars each for out and in, from 1 KB/s to 1 GB/s |
+| SSD | share of the startup disk in use | 1 bar: now |
+| PWR | watts the whole Mac uses | 8 bars, from 2 to 630 W |
+| TMP | average temperature of the CPU cores | 8 bars, from 30 to 110 °C |
+| BAT | charge of the battery | 1 bar: now |
+
+Network and power have no maximum, so their bars have a fixed scale on which every step up is the same factor. A bar of one height always means the same speed or the same watts.
 
 RAM, SSD and BAT get a "!" and a warning color when memory runs short, less than 10% of the disk is free (counting what macOS can clear by itself), or the battery is at 20% and not plugged in.
 
