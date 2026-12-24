@@ -66,7 +66,7 @@ CFMutableDictionaryRef IOBSDNameMatching(mach_port_t p, uint32_t o, const char *
 io_service_t IOServiceGetMatchingService(mach_port_t p, CFDictionaryRef d) {
     (void)p, (void)d;
     for (int i = 0; i < g_volumes; i++)
-        if (!strcmp(g_volume[i].device + 5, g_name)) return g_taken++, (io_service_t)(10 + i);
+        if (!strncmp(strstr(g_volume[i].device, "disk") ?: "", g_name, strlen(g_name))) return g_taken++, (io_service_t)(10 + i);
     return 0;
 }
 boolean_t IOObjectConformsTo(io_object_t e, const io_name_t name) { return e >= 30 && !strcmp(name, "IOBlockStorageDriver"); }
@@ -142,6 +142,18 @@ static void volumes_that_share_their_space_are_one(void) {
     CHECK_STR(g_s.drive[3].name, "Other");
 }
 
+// macOS 13 and 14 say it like this for what a file system outside the kernel reads.
+static void drives_of_other_systems_have_other_names(void) {
+    only_the_mac();
+    mount_it("fat://disk4s1/NO NAME", "/Volumes/NO NAME", "USB", "External", 1000, 250)->type = "lifs";
+    mount_it("exfat://disk5s2/Card", "/Volumes/Card", "Secure Digital", "Internal", 500, 100)->type = "lifs";
+    CHECK(look() == 2);
+    CHECK_STR(g_s.drive[0].name, "NO NAME");
+    CHECK_STR(g_s.drive[1].name, "Card");
+    mount_it("smb://guest@server/share", "/Volumes/share", NULL, NULL, 10, 1)->flags = 0;
+    CHECK(look() == 2);
+}
+
 static void names_are_cut_between_characters(void) {
     char name[200] = "/Volumes/";
     for (int i = 0; i < 40; i++) strcat(name, "\xc3\xa9");
@@ -203,6 +215,7 @@ static void a_drive_that_never_answers_holds_nobody_up(void) {
 int main(void) {
     RUN(only_what_is_plugged_in_counts);
     RUN(volumes_that_share_their_space_are_one);
+    RUN(drives_of_other_systems_have_other_names);
     RUN(names_are_cut_between_characters);
     RUN(those_without_room_are_counted);
     RUN(a_quiet_drive_is_left_alone);

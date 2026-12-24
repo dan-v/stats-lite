@@ -64,9 +64,19 @@ static int is_external(const char *device, int64_t *written) {
     return strstr(location, "External") || !strcmp(kind, "Secure Digital");  // "Internal/External": it cannot tell
 }
 
+// "disk4s1" of "/dev/disk4s1", and of "fat://disk4s1/NO NAME": macOS 13 and 14 read other systems'
+// drives outside the kernel, and call them that.
+static int device_of(const struct statfs *fs, char device[32]) {
+    const char *name = strstr(fs->f_mntfromname, "://");
+    name = name ? name + 3 : !strncmp(fs->f_mntfromname, "/dev/", 5) ? fs->f_mntfromname + 5 : "";
+    strlcpy(device, name, 32);
+    device[strcspn(device, "/")] = 0;
+    return !strncmp(device, "disk", 4);
+}
+
 // Those Finder shows: no network shares, no snapshots, none of the volumes macOS keeps to itself.
-static int is_candidate(const struct statfs *fs) {
-    return (fs->f_flags & (MNT_LOCAL | MNT_ROOTFS | MNT_DONTBROWSE | MNT_SNAPSHOT)) == MNT_LOCAL && !strncmp(fs->f_mntfromname, "/dev/disk", 9);
+static int is_candidate(const struct statfs *fs, char device[32]) {
+    return (fs->f_flags & (MNT_LOCAL | MNT_ROOTFS | MNT_DONTBROWSE | MNT_SNAPSHOT)) == MNT_LOCAL && device_of(fs, device);
 }
 
 static int share_space(const struct statfs *a, const struct statfs *b) {  // volumes of one APFS container
@@ -93,13 +103,14 @@ static int list(snapshot_t *s, int may_ask) {  // 1: there is something to ask
     for (int i = 0; fs && i < n; i++) {
         int at = 0;
         int64_t written;
-        if (!is_candidate(&fs[i])) continue;
+        char device[32];
+        if (!is_candidate(&fs[i], device)) continue;
         while (at < s->drives && !share_space(&fs[at], &fs[i])) at++;
         if (at < s->drives) {
             if (at < MAX_DRIVES) add_name(s->drive[at].name, sizeof s->drive[0].name, &fs[i]);
             continue;
         }
-        if (!is_external(fs[i].f_mntfromname + 5, &written)) continue;
+        if (!is_external(device, &written)) continue;
         if (i != at) fs[at] = fs[i];  // the first ones are those we keep
         s->drives++;
         if (at >= MAX_DRIVES) continue;
@@ -107,8 +118,8 @@ static int list(snapshot_t *s, int may_ask) {  // 1: there is something to ask
         add_name(s->drive[at].name, sizeof s->drive[0].name, &fs[at]);
         s->drive[at].total = fs[at].f_blocks * fs[at].f_bsize;
         s->drive[at].free = fs[at].f_bavail * fs[at].f_bsize;
-        if (!may_ask || (written == g_known[at].written && !strcmp(g_known[at].device, fs[at].f_mntfromname))) continue;
-        strlcpy(g_known[at].device, fs[at].f_mntfromname, sizeof g_known[0].device);
+        if (!may_ask || (written == g_known[at].written && !strcmp(g_known[at].device, device))) continue;
+        strlcpy(g_known[at].device, device, sizeof g_known[0].device);
         g_known[at].written = written;
         strlcpy(g_path[g_paths++], fs[at].f_mntonname, sizeof g_path[0]);
         news = 1;
