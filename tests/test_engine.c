@@ -163,7 +163,7 @@ static void the_panel_gets_its_apps_quickly(void) {
         if (!found) g_now += wait + 0.001;
     }
     CHECK(g_now - opened < 0.6);
-    CHECK(engine_lock()->app[0].value == M_GPU);
+    CHECK(engine_lock()->app[0].value == (float)M_GPU);
     engine_unlock();
     engine_watch(1, M_CPU);
     engine_step(g_now, UNIX + g_now);

@@ -96,7 +96,7 @@
 
 - (void)rebuild {
     if (!_layer) return;
-    CGFloat scale = _item.button.window.backingScaleFactor ?: 2, height = NSHeight(_item.button.bounds);
+    CGFloat scale = _item.button.window ? _item.button.window.backingScaleFactor : 2, height = NSHeight(_item.button.bounds);
     os_unfair_lock_lock(&_lock);
     _look = look_of_view(_view);
     const state_t *s = engine_lock();

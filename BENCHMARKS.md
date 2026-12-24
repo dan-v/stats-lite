@@ -55,6 +55,7 @@ One reading or drawing, median of 21 (`bench ops`), in thousands of instructions
 | network | 7 | | |
 | disk activity | 53 | | |
 | disk space | 10 | | |
+| external drives, with none connected | 83 | | |
 | power | 34 to 61 | | |
 | CPU temperature, 4 sensors | 141 to 244 | | |
 | GPU temperature | 35 to 61 | | |

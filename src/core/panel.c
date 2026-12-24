@@ -445,7 +445,7 @@ static void sentence(const draw_t *d, const chart_t *k, char *out, size_t cap) {
 }
 
 static void draw_title(draw_t *d, const char *sentence) {
-    float w = 27, y = TITLE_BASELINE - 13, ranges = PAD + CONTENT - w * RANGE_COUNT;
+    float w = 27, y = TITLE_BASELINE - 13, ranges = PAD + CONTENT - w * (float)RANGE_COUNT;
     float x = PAD + text(d, F_BODY_STRONG, PAD, TITLE_BASELINE, ALIGN_LEFT, 0, metric_name((metric_t)d->v->page), d->t->ink) + 6;
     text(d, F_BODY, x, TITLE_BASELINE, ALIGN_LEFT, ranges - 6 - x, sentence, d->t->ink2);
     for (int i = 0; i < RANGE_COUNT; i++) {

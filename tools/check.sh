@@ -11,7 +11,7 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
 CORE=
-for m in sampler ioreg format apps processes gpuclients netclients; do CORE="$CORE src/core/$m.c"; done
+for m in sampler drives ioreg format apps processes gpuclients netclients; do CORE="$CORE src/core/$m.c"; done
 # Without power.c, which check.c includes. A name of its own, to find itself among the processes.
 clang -Isrc/core -Itools -arch arm64 -mmacosx-version-min=13.0 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
     tools/check.c tools/readings.c $CORE \

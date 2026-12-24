@@ -4,6 +4,7 @@
 #include "test.h"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <mach/mach.h>
 
 typedef struct __attribute__((packed)) {  // of an answer that is no refusal
     mach_msg_header_t header;
