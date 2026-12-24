@@ -9,12 +9,14 @@
 #define GPU 1
 #define ENTRIES 7
 static struct { pid_t pid; int64_t used; int gone, reads; } g_entry[ENTRIES] = {[2] = {10}, [3] = {10}, [4] = {20}, [5] = {0}, [6] = {.pid = 30, .gone = 1}};
+static int g_appears;  // entry 6 does at this listing from here on, 0: not
 static int g_next, g_held;  // g_held: entries and iterators we were given and have not released
 
 io_service_t IOServiceGetMatchingService(mach_port_t p, CFDictionaryRef d) { (void)p, (void)d; g_held++; return GPU; }
 CFMutableDictionaryRef IOServiceMatching(const char *name) { CHECK_STR(name, "IOAccelerator"); return NULL; }
 kern_return_t IORegistryEntryGetChildIterator(io_registry_entry_t e, const io_name_t plane, io_iterator_t *it) {
     CHECK(e == GPU && !strcmp(plane, kIOServicePlane));
+    if (g_appears && !--g_appears) g_entry[6].gone = 0;
     g_next = GPU + 1;
     g_held++;
     *it = 99;
@@ -104,6 +106,18 @@ static void a_new_app_is_found_soon(void) {
     g_entry[6].gone = 1;
 }
 
+static void one_that_starts_while_we_look_has_used_nothing(void) {
+    for (int phase = 0; phase < 15; phase++) {  // the regular listing and the one for unexplained work fall into one look now and then
+        g_entry[6].gone = 1, g_entry[6].used = 0;
+        for (int i = 0; i < 15 + phase; i++) look(0, 0, 0, 0);
+        g_appears = 2;
+        CHECK(!shown(30, look(0.3f, 0, 0, 0)));
+        g_appears = 0;
+        look(0, 0, 0, 0);
+    }
+    g_entry[6].gone = 1;
+}
+
 static void nothing_piles_up(void) {
     look(0, 0, 0, 0);
     int held = g_held;
@@ -127,6 +141,7 @@ int main(void) {
     RUN(idle_ones_are_left_alone_until_work_is_unexplained);
     RUN(work_that_never_gets_a_name_is_got_used_to);
     RUN(a_new_app_is_found_soon);
+    RUN(one_that_starts_while_we_look_has_used_nothing);
     RUN(nothing_piles_up);
     RUN(closing_lets_go_of_everything);
     return report();

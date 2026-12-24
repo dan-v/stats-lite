@@ -47,8 +47,9 @@ static void find_clients(double now) {
         while (i < g_clients && g_client[i].entry != entry) i++;
         pid_t pid = i < g_clients ? 0 : creator(entry);
         if (i == g_clients && pid && g_clients < MAX_CLIENTS)
-            // It had used nothing when we last looked. The share makes it one to read at once.
-            g_client[g_clients++] = (client_t){.entry = entry, .pid = pid, .t = g_listed, .share = 1};
+            // It had used nothing when we last looked. The share makes it one to read at once. If
+            // that was in this very look there is no time to divide by, so it only takes stock.
+            g_client[g_clients++] = (client_t){.entry = entry, .pid = pid, .t = g_listed < now ? g_listed : 0, .share = 1};
         else IOObjectRelease(entry);
         if (i < g_clients) g_client[i].seen = 1;
     }
