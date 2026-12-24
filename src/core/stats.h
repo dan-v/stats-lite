@@ -40,6 +40,7 @@ typedef struct {
     // Startup disk, bytes
     uint64_t disk_total, disk_free;
     uint64_t disk_purgeable;  // what macOS would delete to make room; Finder counts it as available
+    int disk_unsure;          // 1 until macOS has said how much that is: too early to worry anybody
     double disk_read, disk_write;
 
     // External drives

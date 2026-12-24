@@ -91,7 +91,7 @@ attention_t metric_attention(metric_t m, const snapshot_t *s) {
     double free = metric_disk_free(s);
     switch (m) {
     case M_MEMORY: return s->mem_pressure >= 4 ? CRITICAL : s->mem_pressure >= 2 ? WARNING : CALM;
-    case M_DISK: return free < 0.05 ? CRITICAL : free < 0.1 ? WARNING : CALM;
+    case M_DISK: return s->disk_unsure ? CALM : free < 0.05 ? CRITICAL : free < 0.1 ? WARNING : CALM;
     case M_BATTERY: return s->plugged_in ? CALM : s->battery <= 0.1f ? CRITICAL : s->battery <= 0.2f ? WARNING : CALM;
     default: return CALM;
     }

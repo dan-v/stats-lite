@@ -389,8 +389,10 @@ static void a_filling_disk_is_asked_what_can_be_freed(void) {
     g_mac.disk_free = 5;
     run(70);
     CHECK(g_reads[SRC_PURGEABLE] == asked + 1);
+    g_mac.disk_unsure = 1;  // the answer takes its time
+    run(400);
     CHECK(g_alerts[A_DISK] == before);
-    g_mac.disk_purgeable = 40;
+    g_mac.disk_purgeable = 40, g_mac.disk_unsure = 0;
     run(400);
     CHECK(g_alerts[A_DISK] == before);
     g_mac.disk_purgeable = 0;

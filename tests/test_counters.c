@@ -241,11 +241,13 @@ static void levels_are_read_as_they_are(void) {
 
 static void what_can_be_freed_arrives_later(void) {
     const unsigned space = SOURCE(SRC_DISK_SPACE);
-    CHECK(read_after(1, space) && g_s.disk_total == 4096000 && g_s.disk_free == 819200 && !g_s.disk_purgeable);
+    CHECK(read_after(1, space) && g_s.disk_total == 4096000 && g_s.disk_free == 819200 && !g_s.disk_purgeable && g_s.disk_unsure);
     g_estimate = 100000;
     CHECK(read_after(1, SOURCE(SRC_PURGEABLE)));
-    for (int i = 0; i < 5000 && !g_s.disk_purgeable; i++) usleep(1000), read_after(1, space);  // however long it takes
-    CHECK(g_s.disk_purgeable == 100000);
+    unsigned news = 0;
+    for (int i = 0; i < 5000 && !news; i++) usleep(1000), news = sampler_news() & space;  // however long it takes
+    CHECK(news && read_after(1, news) && g_s.disk_purgeable == 100000 && !g_s.disk_unsure);
+    CHECK(!(sampler_news() & space));
 }
 
 static void every_sensor_has_its_source(void) {

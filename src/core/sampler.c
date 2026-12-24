@@ -171,6 +171,7 @@ static int read_gpu(snapshot_t *s) {
 // ---- Disk ----------------------------------------------------------------------------
 static io_registry_entry_t g_disk;          // the driver that counts the startup disk's bytes
 static _Atomic uint64_t g_purgeable;
+static _Atomic unsigned g_estimates;        // how many have arrived
 
 static void find_disk(void) {
     struct statfs fs;
@@ -188,6 +189,7 @@ static int read_disk(double now, snapshot_t *s) {
 static int read_disk_space(snapshot_t *s) {
     struct statfs fs;
     if (statfs("/", &fs) != 0) return 0;
+    s->disk_unsure = !g_estimates;  // before the estimate, which may arrive between the two
     uint64_t purgeable = g_purgeable;
     s->disk_total = fs.f_blocks * fs.f_bsize;
     s->disk_free = fs.f_bavail * fs.f_bsize;
@@ -199,6 +201,7 @@ static int estimate_purgeable(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         CFURLRef root = CFURLCreateWithFileSystemPath(NULL, CFSTR("/"), kCFURLPOSIXPathStyle, true);
         g_purgeable = CSDiskSpaceGetRecoveryEstimate(root);
+        g_estimates++;
         CFRelease(root);
     });
     return 1;
@@ -262,14 +265,18 @@ static int announced(const char *name, int *token) {
 
 unsigned sampler_news(void) {
     static int power, network;
+    static unsigned seen;
+    unsigned estimates = g_estimates, news = estimates != seen ? SOURCE(SRC_DISK_SPACE) : 0;
+    seen = estimates;
     g_network_changed |= announced("com.apple.system.config.network_change", &network);
-    return announced("com.apple.system.powersources", &power) ? SOURCE(SRC_BATTERY) : 0;
+    return news | (announced("com.apple.system.powersources", &power) ? SOURCE(SRC_BATTERY) : 0);
 }
 
 void sampler_init(snapshot_t *s) {
     memset(s, 0, sizeof *s);
     s->mem_pressure = 1;
     s->battery_minutes = -1;
+    s->disk_unsure = 1;
     g_host = mach_host_self();
     find_clusters(s);
     find_disk();

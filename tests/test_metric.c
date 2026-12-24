@@ -91,6 +91,8 @@ static void what_deserves_attention(void) {
     CHECK(metric_attention(M_DISK, &s) == WARNING);  // what can be purged counts as free
     s.disk_purgeable = 0;
     CHECK(metric_attention(M_DISK, &s) == CRITICAL);
+    s.disk_unsure = 1;  // macOS has not said yet what it could clear
+    CHECK(metric_attention(M_DISK, &s) == CALM);
 }
 
 static void scales_are_round_and_large_enough(void) {

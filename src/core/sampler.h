@@ -12,7 +12,7 @@ typedef enum {
     SRC_NETWORK,     // rates of the interface that carries the default route
     SRC_DISK,        // rates of the startup disk
     SRC_DISK_SPACE,
-    SRC_PURGEABLE,   // asks for an estimate that arrives with a later SRC_DISK_SPACE. 90 M instructions!
+    SRC_PURGEABLE,   // asks for an estimate that SRC_DISK_SPACE has as soon as it is news. 90 M instructions!
     SRC_DRIVES,      // space on external ones
     SRC_WATTS,
     SRC_CPU_TEMP,
