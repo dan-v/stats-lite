@@ -71,6 +71,16 @@ static void a_long_sleep_is_not_the_end(void) {
     CHECK_NEAR(v, 55, 0.01);
 }
 
+static void a_sensor_the_chip_lacks_is_not_searched_again(void) {
+    probe_t p = {0};
+    g_brand = "Apple M1 Pro", g_sensors = 0;
+    set("Tg0D", 50);  // nothing in the other half of the list
+    CHECK_NEAR(temperature(&p, kGpuKeys, 2), 50, 0.01);
+    g_calls = 0;
+    for (int i = 0; i < 2 * TRY_AGAIN; i++) temperature(&p, kGpuKeys, 2);
+    CHECK(g_calls == 2 * TRY_AGAIN);  // the one reading each time
+}
+
 static void an_unknown_chip_keeps_what_fits(void) {
     static const char *const brand[] = {"Apple A18 Pro", "Apple M7", "Apple M10 Max"};
     for (int i = 0; i < 3; i++) {
@@ -108,6 +118,7 @@ int main(void) {
     g_smc = 1;  // even where there is none, as in a virtual machine
     RUN(a_sensor_that_wakes_up_joins);
     RUN(a_long_sleep_is_not_the_end);
+    RUN(a_sensor_the_chip_lacks_is_not_searched_again);
     RUN(an_unknown_chip_keeps_what_fits);
     RUN(one_zero_does_not_change_the_meaning_of_watts);
     RUN(long_names_are_cut);

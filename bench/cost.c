@@ -39,7 +39,7 @@ void __sanitizer_cov_trace_pc_guard(uint32_t *guard) { (void)guard, g_blocks++; 
 #define CORES_EACH 0.05
 static const double kReading[SRC_COUNT] = {
     [SRC_CPU] = 8, [SRC_CORES] = 41, [SRC_GPU] = 181, [SRC_MEMORY] = 16, [SRC_SWAP] = 2, [SRC_NETWORK] = 7, [SRC_DISK] = 53, [SRC_DISK_SPACE] = 10,
-    [SRC_PURGEABLE] = 90000, [SRC_WATTS] = 34, [SRC_CPU_TEMP] = 135, [SRC_GPU_TEMP] = 135, [SRC_FANS] = 34, [SRC_BATTERY] = 111, [SRC_POWER_DETAIL] = 111,
+    [SRC_PURGEABLE] = 90000, [SRC_WATTS] = 34, [SRC_CPU_TEMP] = 136, [SRC_GPU_TEMP] = 34, [SRC_FANS] = 68, [SRC_BATTERY] = 111, [SRC_POWER_DETAIL] = 111,
 };
 static double g_now = DEMO_NOW;
 static double g_hog, g_hog_cpu;  // cores the last process uses, and what it has used

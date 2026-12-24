@@ -24,20 +24,25 @@ static double instructions(void) {
 
 static int ascending(const void *a, const void *b) { return *(const double *)a < *(const double *)b ? -1 : 1; }
 
-// The median cost of a statement. Asking what it cost is itself taken off.
+// The cost of a statement. Asking what it cost is itself taken off.
+#define ONCE(statement) ({ \
+    double zero_ = instructions(), start_ = instructions(); \
+    { statement; } \
+    instructions() - start_ - (start_ - zero_); \
+})
+
+// And its median.
 #define ROUNDS 21
 #define COST(name, statement) do { \
     double cost_[ROUNDS]; \
-    for (int i_ = 0; i_ < ROUNDS; i_++) { \
-        double zero_ = instructions(), start_ = instructions(); \
-        { statement; } \
-        cost_[i_] = instructions() - start_ - (start_ - zero_); \
-    } \
+    for (int i_ = 0; i_ < ROUNDS; i_++) cost_[i_] = ONCE(statement); \
     qsort(cost_, ROUNDS, sizeof cost_[0], ascending); \
     printf("  %-28s %8.1f k\n", name, cost_[ROUNDS / 2] / 1e3); \
 } while (0)
 
 // ---- Single operations -----------------------------------------------------------------
+#define SETTLE 40  // a sensor that does not answer is searched for in the first 20 readings, and then only now and then
+
 static void sources(void) {
     static const char *const name[SRC_COUNT] = {
         [SRC_CPU] = "CPU", [SRC_CORES] = "cores", [SRC_GPU] = "GPU", [SRC_MEMORY] = "memory", [SRC_SWAP] = "swap", [SRC_NETWORK] = "network",
@@ -46,13 +51,18 @@ static void sources(void) {
     };
     snapshot_t s;
     sampler_init(&s);
+    double first[SRC_COUNT] = {0};
     printf("One reading, in thousands of instructions\n");
     for (int i = 0; i < SRC_COUNT; i++) {
         if (!name[i]) continue;  // the estimate of purgeable space happens in the background
         double now = meter_clock();
-        sampler_collect(SOURCE(i), now, &s);
+        first[i] = ONCE(sampler_collect(SOURCE(i), now, &s));
+        for (int k = 0; k < SETTLE; k++) sampler_collect(SOURCE(i), now += 1, &s);
         COST(name[i], sampler_collect(SOURCE(i), now += 1, &s));  // a rate needs time to have passed
     }
+    printf("The first one, which looks for what it reads later\n");
+    for (int i = 0; i < SRC_COUNT; i++)
+        if (name[i]) printf("  %-28s %8.1f k\n", name[i], first[i] / 1e3);
 }
 
 static void processes(void) {

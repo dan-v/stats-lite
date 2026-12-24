@@ -78,7 +78,7 @@ static const char *const kGpuKeys[] = {
 #define GENERATIONS 6
 
 #define PROBES 4
-typedef struct { sensor_t s[PROBES]; int n, tried; } probe_t;
+typedef struct { sensor_t s[PROBES]; int n, tried, asleep; } probe_t;  // asleep: there is another one, without a value yet
 
 static int plausible(float celsius) { return celsius > 5 && celsius < 125; }
 
@@ -88,13 +88,15 @@ static int plausible(float celsius) { return celsius > 5 && celsius < 125; }
 static void pick(probe_t *p, const char *keys, int want) {
     int total = (int)strlen(keys) / 4, n = 0;
     sensor_t found[PROBES];
-    for (int k = 0; k < want; k++)
-        for (int i = k * total / want; i < (k + 1) * total / want; i++) {
+    for (int k = 0; k < want; k++) {
+        int before = n, asleep = 0;
+        for (int i = k * total / want; i < (k + 1) * total / want && n == before; i++) {
             sensor_t s = smc_find(keys + i * 4);
-            if (!s.key || !plausible(smc_read(s))) continue;
-            found[n++] = s;
-            break;
+            if (s.key && plausible(smc_read(s))) found[n++] = s;
+            else asleep |= s.key != 0;
         }
+        p->asleep |= n == before && asleep;
+    }
     if (n > p->n) memcpy(p->s, found, (size_t)n * sizeof *found), p->n = n;
 }
 
@@ -102,7 +104,9 @@ static void pick(probe_t *p, const char *keys, int want) {
 #define TRY_AGAIN 32
 
 static float temperature(probe_t *p, const char *const keys[], int want) {
-    if (p->n < want && (p->tried++ < TRIES || p->tried % TRY_AGAIN == 0)) {  // a sleeping sensor reads 0
+    // A sleeping sensor reads 0. One that the chip does not have will not turn up later.
+    if (p->n < want && (!p->n || p->asleep) && (p->tried++ < TRIES || p->tried % TRY_AGAIN == 0)) {
+        p->asleep = 0;
         char brand[64] = "";
         size_t size = sizeof brand;
         sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0);

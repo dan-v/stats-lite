@@ -42,18 +42,20 @@ One reading or drawing, median of 21 (`bench ops`), in thousands of instructions
 
 | Reading | | Drawing | |
 |---|--:|---|--:|
-| CPU | 8 | menu bar, 3 tiles | 40 |
+| CPU | 8 | menu bar, 3 tiles | 32 |
 | all cores | 41 | panel, by page | 1,120 to 1,290 |
 | GPU | 181 | | |
 | memory | 16 | | |
 | network | 7 | | |
 | disk activity | 53 | | |
 | disk space | 10 | | |
-| power | 34 | | |
-| CPU temperature | 135 | | |
+| power | 34 to 58 | | |
+| CPU temperature, 4 sensors | 141 to 238 | | |
+| GPU temperature | 35 to 58 | | |
+| two fans | 70 to 116 | | |
 | battery | 111 | | |
 
-The panel is drawn in parts, and only the parts that changed are drawn again. The table has the whole of it.
+A question to a sensor costs 34 or 58, from one run to the next, with the same code. The readings are those of an app that has been running for a while: the first one of each kind also has to find what it reads. The panel is drawn in parts, and only the parts that changed are drawn again. The table has the whole of it.
 
 The engine on the real clock (`bench engine`), without AppKit and Core Animation, in two runs on a busy machine:
 
