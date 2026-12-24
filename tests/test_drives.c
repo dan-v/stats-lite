@@ -108,7 +108,7 @@ static void only_what_is_plugged_in_counts(void) {
     only_the_mac();
     CHECK(look() == 0 && g_asked == 0);
     mount_it("/dev/disk8s1", "/Volumes/Installer", "Virtual Interface", "File", 10, 1);
-    mount_it("//dan@server/share", "/Volumes/share", NULL, NULL, 10, 1)->flags = 0;
+    mount_it("//guest@server/share", "/Volumes/share", NULL, NULL, 10, 1)->flags = 0;
     mount_it("/dev/disk9s2", "/Volumes/Backups/2026", "USB", "External", 10, 1)->flags |= MNT_DONTBROWSE;
     mount_it("com.apple.TimeMachine.2026@/dev/disk9s2", "/Volumes/.timemachine/2026", "USB", "External", 10, 1);
     mount_it("/dev/disk9s2s1", "/Volumes/Snapshot", "USB", "External", 10, 1)->flags |= MNT_SNAPSHOT;

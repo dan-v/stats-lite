@@ -88,7 +88,7 @@ path_kind_t name_from_path(const char *path, char *out, size_t cap) {
         return !strncmp(inside, "Contents/MacOS/", 15) && !strchr(inside + 15, '/') ? PATH_APP : PATH_APP_HELPER;
     }
     // The file name, or, where that is only a version, the folder that says more:
-    // ~/.local/share/claude/versions/2.1.357
+    // /opt/tool/versions/2.1.357
     const char *end = path + strlen(path), *name = end;
     for (;;) {
         while (name > path && name[-1] != '/') name--;
