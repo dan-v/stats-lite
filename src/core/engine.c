@@ -186,11 +186,13 @@ static void watch(unsigned done, double now, double unix_now) {
     const snapshot_t *s = &g_latest;
     double free = metric_disk_free(s);
     // A rule waits for its reading, and the disk's also for the first estimate of what can be freed.
+    // The battery's leaves time to answer when macOS asks whether we may notify: what is sent
+    // before that goes into Notification Center without being shown.
     const struct { int on, off; double hold; unsigned source; } rule[A_COUNT] = {
         [A_CPU] = {g_culprit.cpu > 0.9f, g_culprit.cpu < 0.7f, 300, SOURCE(SRC_CPU)},
         [A_MEMORY] = {s->mem_pressure >= 4, s->mem_pressure < 2, 10, SOURCE(SRC_MEMORY)},
         [A_DISK] = {free < 0.1 && !s->disk_unsure, free > 0.12, 120, SOURCE(SRC_DISK_SPACE)},
-        [A_BATTERY] = {s->has_battery && !s->plugged_in && s->battery <= 0.2f, s->plugged_in || s->battery > 0.25f, 0},
+        [A_BATTERY] = {s->has_battery && !s->plugged_in && s->battery <= 0.2f, s->plugged_in || s->battery > 0.25f, 30},
         [A_HEAT] = {g_heat >= 2, g_heat < 1, 60},
     };
     for (int i = 0; i < A_COUNT; i++) {

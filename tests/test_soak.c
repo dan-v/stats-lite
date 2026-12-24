@@ -139,8 +139,8 @@ static minute_t *minute(double unix_time) {
 }
 
 // ---- Alerts: what is true, against what is said ----------------------------------------
-static const double kHold[A_COUNT] = {[A_CPU] = 300, [A_MEMORY] = 10, [A_DISK] = 120, [A_BATTERY] = 0, [A_HEAT] = 60};
-static const double kLatest[A_COUNT] = {[A_CPU] = 600, [A_MEMORY] = 130, [A_DISK] = 400, [A_BATTERY] = 65, [A_HEAT] = 125};
+static const double kHold[A_COUNT] = {[A_CPU] = 300, [A_MEMORY] = 10, [A_DISK] = 120, [A_BATTERY] = 30, [A_HEAT] = 60};
+static const double kLatest[A_COUNT] = {[A_CPU] = 600, [A_MEMORY] = 130, [A_DISK] = 400, [A_BATTERY] = 125, [A_HEAT] = 125};
 static struct {
     double held, ended;  // seconds awake: how long it has been true, and since when it is not
     double steady;       // the same as held, but starts over after a sleep

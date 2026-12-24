@@ -494,7 +494,9 @@ static void an_alert_switched_on_late_still_comes(void) {
     engine_unlock();
     c.alerts = 1u << A_BATTERY;
     engine_configure(&c);
-    run(60);
+    run(25);
+    CHECK(!g_alerts[A_BATTERY]);  // macOS may still be asking for permission
+    run(35);
     CHECK(g_alerts[A_BATTERY] == 1);
     g_mac.battery = 0.8f, g_mac.plugged_in = 1;
     run(120);
