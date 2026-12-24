@@ -58,6 +58,7 @@ static void alert(alert_t kind, const char *title, const char *text) {
 static NSString *history_path(void) {  // by bundle ID, so that a test build keeps its own
     NSString *folder = [[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
         stringByAppendingPathComponent:NSBundle.mainBundle.bundleIdentifier ?: @"dev.statslite.app"] copy];
+    if (!folder) return nil;  // the history stays in memory
     [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
     return [folder stringByAppendingPathComponent:@"history"];
 }

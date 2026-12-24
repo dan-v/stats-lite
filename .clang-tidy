@@ -6,6 +6,7 @@
 #   DeprecatedOrUnsafeBufferHandling  wants memcpy_s and snprintf_s, which macOS does not have
 #   insecureAPI.strcpy                copies constants here, and the address sanitizer watches
 #   NonLocalizedStringChecker         the app speaks English only
+#   NullablePassedToNonnull           only finds what macOS always has: its font, its symbols, a fixed address
 #   Padding                           a struct is in the order that reads best
 #   implicit-widening...              rows times columns of a picture, far from 2 billion
 #   integer-division                  tile 4 is in row 4 / 3, as meant
@@ -20,6 +21,7 @@ Checks: >
   misc-redundant-expression,
   readability-misleading-indentation,
   -clang-analyzer-optin.osx.cocoa.localizability.NonLocalizedStringChecker,
+  -clang-analyzer-nullability.NullablePassedToNonnull,
   -clang-analyzer-optin.performance.Padding,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   -clang-analyzer-security.insecureAPI.strcpy,
