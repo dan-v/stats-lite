@@ -9,7 +9,7 @@ Fixes only, most of them for macOS 27.
 - The first click after the right-click menu counts again. It used to be lost.
 - The tiles move on every display. Except on the one in use they stood still.
 - On macOS 27 the tiles look pressed while the panel is open, are there at once after a start, and are read less often while the menu bar is hidden.
-- VoiceOver reads the tiles, and its own keys open the panel.
+- VoiceOver reads the tiles, and its own keys open the panel. There it says which rate is which, and what needs attention.
 - Opened from another folder while an older copy runs, the newer one takes over, with the history. Before, there were two.
 
 **Readings**
@@ -17,11 +17,14 @@ Fixes only, most of them for macOS 27.
 - No false disk warning in the first minute after a start. On disks larger than 500 GB the warning comes at 50 GB free, not at 10%.
 - The network number no longer drops to 0 for a moment when the panel opens or closes.
 - Battery health is the figure System Settings shows.
+- An app that did not answer once no longer jumps to the top of the GPU page.
+- The battery notification waits half a minute, so that it is not lost while macOS still asks whether Stats Lite may notify you.
 - USB sticks and SD cards should now be found on macOS 13 too. Nobody has tried it there yet.
 
 **Settings**
 
 - The note about refused notifications no longer pushes the labels aside.
+- A battery or GPU tile you chose stays in the list while that part of the Mac does not answer.
 
 ## 0.2.0
 
