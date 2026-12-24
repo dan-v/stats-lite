@@ -78,7 +78,8 @@ static NSTextField *label(NSString *text, CGFloat size, NSColor *color) {
     unsigned seen = 0;
     for (int i = 0; i < _config.tiles + M_COUNT; i++) {
         tile_choice_t t = i < _config.tiles ? _config.tile[i] : (tile_choice_t){(uint8_t)(i - _config.tiles), 0};
-        if (seen & 1u << t.metric || (t.metric == M_BATTERY && !battery) || (t.metric == M_GPU && !gpu)) continue;
+        BOOL missing = (t.metric == M_BATTERY && !battery) || (t.metric == M_GPU && !gpu);
+        if (seen & 1u << t.metric || (missing && !t.style)) continue;  // one that was chosen stays: it may only be silent for now
         seen |= 1u << t.metric;
         _row[_rows++] = t;
     }
