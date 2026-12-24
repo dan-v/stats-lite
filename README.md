@@ -4,7 +4,7 @@ A menu bar system monitor for Apple silicon Macs that costs next to nothing to r
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/menubar-dark.png">
-  <img src="docs/menubar-light.png" width="362" alt="Menu bar tiles: capsules with a number and eight bars, numbers only, and a mix with network, power and battery">
+  <img src="docs/menubar-light.png" width="337" alt="Menu bar tiles: CPU, GPU and memory as capsules with a number and eight bars, a row of numbers only, and capsules for network, disk, power, temperature and battery">
 </picture>
 
 <picture>
