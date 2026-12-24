@@ -209,6 +209,7 @@ static void the_network_that_carries_the_traffic(void) {
     CHECK_STR(g_s.address, "192.168.1.20");
     g_net[0] += 5000000000, g_net[1] += 1000;  // more than 32 bits
     CHECK(read_after(2, SOURCE(SRC_NETWORK)) && g_s.net_in == 2500000000 && g_s.net_out == 500);
+    CHECK(!read_after(0.1, SOURCE(SRC_NETWORK)) && g_s.net_in == 2500000000);  // too soon: left for the next one
 
     g_interface = "utun3", g_net[0] = 9000000000;
     g_protocol = "IPv6";

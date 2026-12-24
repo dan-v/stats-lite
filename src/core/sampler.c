@@ -249,8 +249,7 @@ static int read_network(double now, snapshot_t *s) {
     struct ifmibdata d;
     size_t size = sizeof d;
     s->online = interface && sysctl(mib, 6, &d, &size, NULL, 0) == 0;
-    s->net_in = s->net_out = 0;
-    if (!s->online) return 1;  // no connection, no traffic
+    if (!s->online) { s->net_in = s->net_out = 0; return 1; }  // no connection, no traffic
     return rate(&last, now, d.ifmd_data.ifi_ibytes, d.ifmd_data.ifi_obytes, &s->net_in, &s->net_out);
 }
 
