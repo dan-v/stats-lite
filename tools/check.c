@@ -137,7 +137,10 @@ static void check_purgeable(reading_t r) {
 }
 
 static void check_battery(reading_t r) {
-    r.done = sampler_collect(SOURCE(SRC_BATTERY) | SOURCE(SRC_POWER_DETAIL), seconds_now(), &r.s);
+    double t = seconds_now();
+    r.done = sampler_collect(SOURCE(SRC_BATTERY) | SOURCE(SRC_POWER_DETAIL), t, &r.s);
+    while (r.s.has_battery && !(sampler_news() & SOURCE(SRC_POWER_DETAIL)) && seconds_now() - t < SECONDS) usleep(100000);  // the health comes later
+    r.done |= sampler_collect(SOURCE(SRC_POWER_DETAIL), seconds_now(), &r.s);
     pmset_t p = read_pmset(finish(start("pmset -g batt")));
     const char *report = finish(start("system_profiler -json SPPowerDataType"));
     const snapshot_t *s = &r.s;
@@ -146,8 +149,7 @@ static void check_battery(reading_t r) {
     row("Plugged in", U_YES_NO, has ? s->plugged_in : NAN, p.plugged_in, 0, 0, "pmset -g batt.");
     row("Charging", U_YES_NO, has && !isnan(p.charging) ? s->charging : NAN, p.charging, 0, 0, "pmset -g batt.");
     row("Battery, time left", U_MINUTES, has && s->battery_minutes > 0 ? s->battery_minutes : NAN, p.minutes, 5, 0, "pmset -g batt. 5 minutes, macOS estimates it anew every minute.");
-    row("Battery health", U_PERCENT, has && s->battery_health > 0 ? s->battery_health : NAN, number_after(report, "sppower_battery_health_maximum_capacity") / 100, 0.03, 0,
-        "system_profiler. 3 points: Apple smooths its figure and holds it back. A new battery can hold more than its design capacity, we stop at 100%.");
+    row("Battery health", U_PERCENT, has && s->battery_health > 0 ? s->battery_health : NAN, number_after(report, "sppower_battery_health_maximum_capacity") / 100, 0.001, 0, "system_profiler. Must be the same, it is where we ask.");
     row("Battery cycles", U_NUMBER, has ? s->battery_cycles : NAN, number_after(report, "sppower_battery_cycle_count"), 0, 0, "system_profiler. Must be the same.");
 }
 

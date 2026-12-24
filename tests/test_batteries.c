@@ -7,6 +7,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/ps/IOPowerSources.h>
+#include <unistd.h>
 
 enum { BATTERY = 1, HID, KEYBOARD, TRACKPAD, CABLE };  // registry entries
 
@@ -69,6 +70,29 @@ static void set_number(CFMutableDictionaryRef d, CFStringRef key, int n) {
     CFRelease(v);
 }
 
+static const char *g_profile;  // what system_profiler prints, NULL: it cannot be started
+static _Atomic int g_asked, g_slow;  // slow: no answer until the test lets it go
+FILE *popen(const char *command, const char *mode) {
+    CHECK(strstr(command, "SPPowerDataType") && !strcmp(mode, "r"));
+    g_asked++;
+    while (g_slow) usleep(1000);
+    FILE *f = g_profile ? tmpfile() : NULL;
+    if (f) fputs(g_profile, f), rewind(f);
+    return f;
+}
+int pclose(FILE *f) { return fclose(f); }
+
+static double g_now = 1000;
+static int detail(snapshot_t *s) { return power_detail(g_now, s); }
+
+static void answer(snapshot_t *s, const char *profile) {  // a day later
+    g_profile = profile;
+    g_now += 86401;
+    detail(s);
+    for (int i = 0; i < 2000 && !power_news(); i++) usleep(1000);
+    detail(s);
+}
+
 // ----------------------------------------------------------------------------------------
 static void the_battery_and_its_time_left(void) {
     snapshot_t s = {.has_battery = 1};
@@ -100,29 +124,49 @@ static void accessories_are_listed_once(void) {
     add_source(CFSTR("Accessory Source"), CFSTR("Headphones"), 20);
     add_source(CFSTR("Accessory Source"), CFSTR("Mouse"), -1);  // it does not know
     for (int again = 0; again < 2; again++) {
-        CHECK(power_detail(&s) && s.accessories == 3);
+        CHECK(detail(&s) && s.accessories == 3);
         CHECK_STR(s.accessory[0].name, "Magic Keyboard");
         CHECK_STR(s.accessory[1].name, "Headphones");
         CHECK_STR(s.accessory[2].name, "Trackpad");
         CHECK(s.accessory[0].level == 0.71f && s.accessory[1].level == 0.2f && s.accessory[2].level == 0.35f);
     }
     add_source(CFSTR("Accessory Source"), CFSTR("Pencil"), 1), add_source(CFSTR("Accessory Source"), CFSTR("Mouse"), 2);
-    CHECK(power_detail(&s) && s.accessories == MAX_ACCESSORIES);
+    CHECK(detail(&s) && s.accessories == MAX_ACCESSORIES);
 }
 
-static void health_is_what_is_left_of_the_design(void) {
+#define PROFILE(capacity) "<dict><key>sppower_battery_health</key><string>Good</string>" \
+    "<key>sppower_battery_health_maximum_capacity</key>\n<string>" capacity "</string></dict>"
+
+static void health_is_what_system_settings_says(void) {
     snapshot_t s = {0};
-    power_detail(&s);
-    CHECK(s.battery_health == 0 && !s.battery_cycles);  // no battery
+    detail(&s);
+    CHECK(s.battery_health == 0 && !s.battery_cycles && !g_asked);  // no battery
+    g_design = 6000, g_nominal = 5400, g_profile = PROFILE("80%"), g_slow = 1;
+    detail(&s);
+    CHECK(s.battery_health == 0 && s.battery_cycles == 123);  // not known yet
+    g_slow = 0;
+    for (int i = 0; i < 2000 && !power_news(); i++) usleep(1000);
+    CHECK(detail(&s) && s.battery_health == 0.8f && g_asked == 1);
+    g_now += 80000;
+    CHECK(detail(&s) && s.battery_health == 0.8f && g_asked == 1);  // good for a day
+    answer(&s, PROFILE("79%"));
+    CHECK(s.battery_health == 0.79f && g_asked == 2);
+}
+
+static void otherwise_it_is_what_is_left_of_the_design(void) {
+    snapshot_t s = {0};
     g_design = 6000, g_nominal = 5400;
-    power_detail(&s);
-    CHECK_NEAR(s.battery_health, 0.9, 1e-6);
+    static const char *const no[] = {NULL, "", "<dict></dict>", PROFILE("Unknown"), PROFILE("0%"), PROFILE("300%"), "sppower_battery_health_maximum_capacity</key>"};
+    for (int i = 0; i < 7; i++) {
+        answer(&s, no[i]);
+        CHECK_NEAR(s.battery_health, 0.9, 1e-6);
+    }
     CHECK(s.battery_cycles == 123);
     g_nominal = 6100;  // a new one
-    power_detail(&s);
+    detail(&s);
     CHECK(s.battery_health == 1);
     g_nominal = 0, g_older = 3000;
-    power_detail(&s);
+    detail(&s);
     CHECK_NEAR(s.battery_health, 0.5, 1e-6);
 }
 
@@ -130,7 +174,8 @@ int main(void) {
     g_sources = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
     RUN(the_battery_and_its_time_left);
     RUN(accessories_are_listed_once);
-    RUN(health_is_what_is_left_of_the_design);
+    RUN(health_is_what_system_settings_says);
+    RUN(otherwise_it_is_what_is_left_of_the_design);
     CFRelease(g_sources);
     return report();
 }

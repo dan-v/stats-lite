@@ -9,4 +9,5 @@ int power_cpu_temp(snapshot_t *s);  // average of a few sensors spread over the 
 int power_gpu_temp(snapshot_t *s);
 int power_fans(snapshot_t *s);
 int power_battery(snapshot_t *s);
-int power_detail(snapshot_t *s);    // battery health and cycles, accessories
+int power_detail(double now, snapshot_t *s);  // battery health and cycles, accessories
+int power_news(void);               // the battery's health has just become known

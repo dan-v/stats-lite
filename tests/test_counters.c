@@ -150,7 +150,8 @@ STAND_IN(power_cpu_temp, SRC_CPU_TEMP, 1)
 STAND_IN(power_gpu_temp, SRC_GPU_TEMP, 0)
 STAND_IN(power_fans, SRC_FANS, 0)
 STAND_IN(power_battery, SRC_BATTERY, 1)
-STAND_IN(power_detail, SRC_POWER_DETAIL, 1)
+int power_detail(double now, snapshot_t *s) { (void)now, (void)s; g_asked |= SOURCE(SRC_POWER_DETAIL); return 1; }
+int power_news(void) { return 0; }
 
 // ----------------------------------------------------------------------------------------
 static void cores_are_grouped_by_kind(void) {

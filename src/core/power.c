@@ -3,10 +3,13 @@
 #include "ioreg.h"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/ps/IOPowerSources.h>
 #include <math.h>
+#include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/sysctl.h>
@@ -232,7 +235,38 @@ static int registry_number(io_registry_entry_t entry, CFStringRef key) {  // 0: 
     return n;
 }
 
-int power_detail(snapshot_t *s) {
+// The health in System Settings is macOS's own estimate, several percent from what the battery's
+// counters say. Only system_profiler gives it to others. That costs as much as minutes of
+// everything else, so it is asked in the background and the answer is good for a day.
+#define DAY 86400
+static _Atomic int g_health;        // in percent, 0: macOS does not say
+static _Atomic unsigned g_answers;
+
+static void ask_health(void) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        static const char key[] = "sppower_battery_health_maximum_capacity</key>", value[] = "<string>";
+        char text[65536];  // some 10 KB
+        FILE *f = popen("/usr/sbin/system_profiler -nospawn -xml -detailLevel mini SPPowerDataType 2>/dev/null", "r");
+        text[f ? fread(text, 1, sizeof text - 1, f) : 0] = 0;
+        if (f) pclose(f);
+        const char *at = strstr(text, key);
+        if (at) at = strstr(at, value);
+        int percent = at ? atoi(at + sizeof value - 1) : 0;
+        g_health = percent > 0 && percent <= 100 ? percent : 0;
+        g_answers++;
+    });
+}
+
+int power_news(void) {
+    static unsigned seen;
+    unsigned answers = g_answers;
+    int news = seen != answers;
+    seen = answers;
+    return news;
+}
+
+int power_detail(double now, snapshot_t *s) {
+    static double asked;
     s->accessories = 0;
     each_source(s, visit_accessory);
     io_iterator_t it;  // Apple's own mice, keyboards and trackpads
@@ -256,7 +290,9 @@ int power_detail(snapshot_t *s) {
         int64_t capacity[2] = {0};
         ioreg_numbers(battery, "BatteryData", keys, 2, capacity);
         if (!capacity[1]) capacity[1] = registry_number(battery, CFSTR("NominalChargeCapacity"));  // where depends on the version of macOS
-        s->battery_health = capacity[0] > 0 ? fminf((float)capacity[1] / (float)capacity[0], 1) : 0;
+        if (asked == 0 || now - asked > DAY) asked = now, ask_health();
+        // Until the answer is there, nothing: a number that jumps would be worse.
+        s->battery_health = g_health ? (float)g_health / 100 : g_answers && capacity[0] > 0 ? fminf((float)capacity[1] / (float)capacity[0], 1) : 0;
         s->battery_cycles = registry_number(battery, CFSTR("CycleCount"));
         IOObjectRelease(battery);
     }

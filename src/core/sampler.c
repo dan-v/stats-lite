@@ -268,6 +268,7 @@ unsigned sampler_news(void) {
     static unsigned seen;
     unsigned estimates = g_estimates, news = estimates != seen ? SOURCE(SRC_DISK_SPACE) : 0;
     seen = estimates;
+    if (power_news()) news |= SOURCE(SRC_POWER_DETAIL);
     g_network_changed |= announced("com.apple.system.config.network_change", &network);
     return news | (announced("com.apple.system.powersources", &power) ? SOURCE(SRC_BATTERY) : 0);
 }
@@ -303,7 +304,7 @@ unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
     READ(SRC_CPU_TEMP, power_cpu_temp(s));
     READ(SRC_GPU_TEMP, power_gpu_temp(s));
     READ(SRC_FANS, power_fans(s));
-    READ(SRC_POWER_DETAIL, power_detail(s));
+    READ(SRC_POWER_DETAIL, power_detail(now, s));
 #undef READ
     return done;
 }
