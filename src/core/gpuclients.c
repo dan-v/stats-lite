@@ -9,7 +9,7 @@
 
 // The driver keeps a registry entry for everyone who opened the GPU, with the time used so
 // far. Reading one is expensive, so idle ones only get their turn now and then, or all at
-// once when the GPU does work that the busy ones do not explain.
+// once, new ones included, when the GPU does work that the busy ones do not explain.
 #define MAX_CLIENTS 512
 #define TURN 15          // refreshes between looks at an idle client, and for new ones
 #define UNEXPLAINED 0.1f
@@ -26,6 +26,7 @@ typedef struct {
 static client_t *g_client;
 static int g_clients, g_refreshes;
 static float g_gap;  // use that belongs to no client, normally
+static double g_listed;  // when we last looked for new ones, 0: never
 static io_service_t g_gpu;
 
 static pid_t creator(io_object_t entry) {
@@ -37,7 +38,7 @@ static pid_t creator(io_object_t entry) {
     return sscanf(text, "pid %d", &pid) == 1 ? pid : 0;
 }
 
-static void find_clients(void) {
+static void find_clients(double now) {
     io_iterator_t it;
     if (IORegistryEntryGetChildIterator(g_gpu, kIOServicePlane, &it) != KERN_SUCCESS) return;
     for (int i = 0; i < g_clients; i++) g_client[i].seen = 0;
@@ -45,7 +46,9 @@ static void find_clients(void) {
         int i = 0;
         while (i < g_clients && g_client[i].entry != entry) i++;
         pid_t pid = i < g_clients ? 0 : creator(entry);
-        if (i == g_clients && pid && g_clients < MAX_CLIENTS) g_client[g_clients++] = (client_t){.entry = entry, .pid = pid};
+        if (i == g_clients && pid && g_clients < MAX_CLIENTS)
+            // It had used nothing when we last looked. The share makes it one to read at once.
+            g_client[g_clients++] = (client_t){.entry = entry, .pid = pid, .t = g_listed, .share = 1};
         else IOObjectRelease(entry);
         if (i < g_clients) g_client[i].seen = 1;
     }
@@ -56,6 +59,7 @@ static void find_clients(void) {
                 g_client[i--] = g_client[--g_clients];
             }
     IOObjectRelease(it);
+    g_listed = now;
 }
 
 static void read_client(client_t *c, double now) {
@@ -77,13 +81,15 @@ int gpu_clients(double now, float use, gpu_client_t *out, int max) {
         g_client = calloc(MAX_CLIENTS, sizeof *g_client);
         g_gpu = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOAccelerator"));
         g_refreshes = 0;
+        g_listed = 0;
     }
     int all = g_refreshes < 2;
-    if (all || g_refreshes % TURN == 0) find_clients();
+    if (all || g_refreshes % TURN == 0) find_clients(now);
     for (int i = 0; i < g_clients; i++)
-        if (all || !g_client[i].t || g_client[i].share > 0 || (g_refreshes + i) % TURN == 0) read_client(&g_client[i], now);
+        if (all || g_client[i].share > 0 || (g_refreshes + i) % TURN == 0) read_client(&g_client[i], now);
     float gap = use - total();
     if (!all && gap > g_gap + UNEXPLAINED) {
+        find_clients(now);  // it may be somebody new
         for (int i = 0; i < g_clients; i++)
             if (g_client[i].t < now) read_client(&g_client[i], now);
         gap = use - total();
