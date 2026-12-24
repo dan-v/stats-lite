@@ -82,6 +82,9 @@ $(TESTDIR)/libcore.a: $(CORE:src/core/%.c=$(TESTDIR)/core/%.o)
 $(TESTDIR)/test_preferences: tests/test_preferences.m src/app/Preferences.m $(TESTDIR)/libcore.a tests/test.h
 	@clang $(TESTFLAGS) -fobjc-arc $< src/app/Preferences.m $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
+$(TESTDIR)/test_window: tests/test_window.m src/app/PanelWindow.m src/app/Look.h $(TESTDIR)/libcore.a tests/test.h tools/demo.c
+	@clang $(TESTFLAGS) -fobjc-arc $< tools/demo.c $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
+
 $(TESTDIR)/test_%: tests/test_%.c $(TESTDIR)/libcore.a tests/test.h tools/demo.c
 	@clang $(TESTFLAGS) $< tools/demo.c $(TESTDIR)/libcore.a $(FRAMEWORKS) -o $@
 
