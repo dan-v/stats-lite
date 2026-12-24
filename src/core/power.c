@@ -248,7 +248,7 @@ static void ask_health(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         static const char key[] = "sppower_battery_health_maximum_capacity</key>", value[] = "<string>";
         char text[65536];  // some 10 KB
-        FILE *f = popen("/usr/sbin/system_profiler -nospawn -xml -detailLevel mini SPPowerDataType 2>/dev/null", "r");
+        FILE *f = popen("/usr/sbin/system_profiler -nospawn -xml -detailLevel mini SPPowerDataType 2>/dev/null", "r");  // NOLINT(bugprone-command-processor): always this command
         text[f ? fread(text, 1, sizeof text - 1, f) : 0] = 0;
         if (f) pclose(f);
         const char *at = strstr(text, key);
