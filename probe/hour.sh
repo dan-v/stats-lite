@@ -3,7 +3,7 @@
 . probe/lib.sh
 build_tools
 W=$(ui rights | awk '/^screen/ {split($2, a, "x"); print a[1]; exit}')
-sw_vers -productVersion; MINUTES=$1
+sw_vers -productVersion; MINUTES=${1:-10}
 codesign -d --entitlements - build/StatsLite.app 2>/dev/null
 cat >$OUT/debug.plist <<X
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>

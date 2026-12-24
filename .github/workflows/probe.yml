@@ -13,11 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {system: xcode-27, script: bar}
-          - {system: xcode-27, script: unplug}
-          - {system: macos-26, script: unplug}
-          - {system: xcode-27, script: replace}
-          - {system: macos-26, script: replace}
+          - {system: xcode-27, script: back}
+          - {system: xcode-27, script: pairs}
+          - {system: macos-26, script: pairs}
+          - {system: xcode-27, script: hour}
+          - {system: macos-15, script: unplug}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 45
     steps:
