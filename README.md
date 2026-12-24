@@ -71,16 +71,18 @@ RAM, SSD and BAT get a "!" and a warning color when memory runs short, less than
 
 ## What it costs
 
-On an M1 Pro, with CPU and memory as numbers, updated every 2 seconds, the app averages 0.57 million instructions a second, 0.26 mW and 14 MB. While the item is hidden, the screen locked or the Mac asleep, it reads about once a minute at most.
-
-One core of that machine retires billions of instructions a second.
+<!-- bench/rivals.py writes this -->
+On an M1 Pro, with CPU and memory as numbers, updated every 2 seconds, the app averages 0.57 million instructions a second, 0.26 mW and 14 MB.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/rivals-dark.svg">
   <img src="docs/rivals-light.svg" width="760" alt="Bars: instructions per second and memory of eight menu bar monitors, CPU and memory as numbers, every 2 seconds. Stats Lite needs 0.57 million instructions a second, the others 9 to 78 million.">
 </picture>
+<!-- until here -->
 
-<sub>Eight free monitors showing the same thing: CPU and memory as numbers, every 2 seconds. [BENCHMARKS.md](BENCHMARKS.md) has the versions, the limits of the comparison, and the one command that repeats it.</sub>
+One core of that machine retires billions of instructions a second. While the item is hidden, the screen locked or the Mac asleep, it reads about once a minute at most.
+
+<sub>Free monitors, each set to show CPU and memory as numbers every 2 seconds. [BENCHMARKS.md](BENCHMARKS.md) has the versions, the limits of the comparison, and the one command that repeats it.</sub>
 
 ## How it works
 

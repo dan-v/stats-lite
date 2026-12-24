@@ -33,6 +33,9 @@ jobs:
       - name: Is the core dearer than before?
         run: make cost
 
+      - name: Do README and BENCHMARKS.md say what was measured?
+        run: python3 bench/rivals.py --check
+
       - name: Package
         run: |
           mkdir dist && ditto build/StatsLite.app "dist/Stats Lite.app"

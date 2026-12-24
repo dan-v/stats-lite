@@ -1,7 +1,8 @@
 #!/bin/sh
 # Compares two builds of the app. They take turns, because next to a notch there may be no
-# room for two items, and an app whose item is hidden does next to nothing. The copies get bundle IDs of their own, so an installed Stats Lite keeps
-# running and keeps its settings; only the processes started here are ended.
+# room for two items, and an app whose item is hidden does next to nothing. The copies get
+# bundle IDs of their own, so an installed Stats Lite keeps running and keeps its settings;
+# only the processes started here are ended.
 #
 #   bench/compare.sh <A.app> <B.app> [seconds=40] [rounds=2] [tiles=both|number]
 #
@@ -38,7 +39,8 @@ copy "$A" a
 copy "$B" b
 printf '%-8s %12s %10s %12s %10s %10s\n' '' 'k instr/s' '(mean)' 'wake-ups/s' 'mW' 'memory'
 for round in $(seq "$ROUNDS"); do
-    for x in a b; do
+    order="a b"; [ $((round % 2)) = 1 ] || order="b a"  # whoever goes second inherits a warmer machine
+    for x in $order; do
         PIDS=
         start $x
         sleep 20  # until every digit has been drawn once
