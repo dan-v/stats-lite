@@ -15,7 +15,7 @@ static const struct { const char *key; style_t style; } kStyle[] = {
 
 void config_default(config_t *c) {
     *c = (config_t){.refresh = 2};
-    config_parse_tiles(c, "cpu:both,memory:both");
+    config_parse_tiles(c, "cpu:both,gpu:both,memory:both,disk:both");
 }
 
 static int is(const char *word, size_t n, const char *key) { return strlen(key) == n && !strncmp(word, key, n); }

@@ -113,8 +113,8 @@ int main(int argc, char **argv) {
     demo_history();
     g_state.now = DEMO_NOW;
     g_state.unix_now = DEMO_UNIX;
-    static const char *const tiles[] = {"cpu:both,gpu:both,memory:both", "cpu:number,gpu:number,memory:number,network:number,temperature:number",
-                                        "network:both,disk:both,power:both,temperature:both,battery:both"};
+    static const char *const tiles[] = {"cpu:both,gpu:both,memory:both,disk:both", "cpu:number,gpu:number,memory:number,network:number,temperature:number",
+                                        "network:both,power:both,temperature:both,battery:both"};
     static const int front[] = {M_CPU, M_MEMORY, M_NETWORK}, rest[] = {M_GPU, M_DISK, M_POWER};
     int ok = 1;
     for (int look = 0; look <= LOOK_DARK; look++) {
