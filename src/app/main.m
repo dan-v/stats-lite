@@ -52,7 +52,7 @@ static void alert(alert_t kind, const char *title, const char *text) {
 @implementation AppDelegate {
     SettingsWindow *_settings;
     int _pressure;  // token
-    BOOL _screensAsleep, _systemAsleep, _inactive, _locked;
+    BOOL _screensAsleep, _systemAsleep, _inactive, _locked, _barHidden;
 }
 
 static NSString *history_path(void) {  // by bundle ID, so that a test build keeps its own
@@ -112,6 +112,10 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
                                                 suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
     [workspace addObserver:self selector:@selector(displayOptionsChanged:) name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
     [local addObserver:self selector:@selector(screensRearranged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
+    if (@available(macOS 27, *)) {
+        [workspace addObserver:self selector:@selector(spaceChanged:) name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
+        [self lookForMenuBarIn:30];  // when opened at login we may be here before it is
+    }
     // Unlike NSProcessInfo's thermal state this tells "warm" from "macOS slows it down".
     notify_register_dispatch(kOSThermalNotificationPressureLevelName, &_pressure, dispatch_get_main_queue(), ^(int token) { [self conditionsChanged:nil]; });
     [local addObserver:self selector:@selector(conditionsChanged:) name:NSProcessInfoPowerStateDidChangeNotification object:nil];
@@ -127,6 +131,7 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     else if ([name isEqual:NSWorkspaceSessionDidBecomeActiveNotification]) _inactive = NO;
     else _locked = [name isEqual:@"com.apple.screenIsLocked"];
     if (_inactive || _locked) [g_panel dismiss];
+    if (@available(macOS 27, *)) [self lookForMenuBarIn:2];
     [self tellEngine];
 }
 
@@ -137,10 +142,31 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     engine_watch(!away && (g_item.visible || open_page() >= 0), away ? -1 : open_page());
 }
 
+// Since macOS 27 an item is not told that the menu bar hides, in full screen or always.
+// Its window is missing from the screen then. Nothing says when it shows again for a moment, under
+// the mouse, so the tiles do not stop: they take their time, as in Low Power Mode.
+- (void)spaceChanged:(NSNotification *)n { [self lookForMenuBarIn:2]; }  // once it has moved in or out
+
+- (void)lookForMenuBarIn:(NSTimeInterval)delay {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(lookForMenuBar) object:nil];
+    [self performSelector:@selector(lookForMenuBar) withObject:nil afterDelay:delay];
+}
+
+- (void)lookForMenuBar {
+    if (_screensAsleep || _systemAsleep || _inactive || _locked) return;  // looks again when somebody is back
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+    BOOL there = !list;
+    for (NSDictionary *w in (__bridge NSArray *)list) there |= [w[(__bridge id)kCGWindowLayer] intValue] == kCGMainMenuWindowLevel;
+    if (list) CFRelease(list);
+    if (there != _barHidden) return;
+    _barHidden = !there;
+    [self conditionsChanged:nil];
+}
+
 - (void)conditionsChanged:(NSNotification *)n {
     uint64_t pressure = 0;
     if (_pressure) notify_get_state(_pressure, &pressure);
-    engine_conditions(NSProcessInfo.processInfo.lowPowerModeEnabled, (int)MIN(pressure, 3));
+    engine_conditions(_barHidden || NSProcessInfo.processInfo.lowPowerModeEnabled, (int)MIN(pressure, 3));
 }
 
 - (void)displayOptionsChanged:(NSNotification *)n {
