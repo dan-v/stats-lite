@@ -6,6 +6,7 @@
 #   make threads    the engine and everybody around it, under the thread sanitizer
 #   make leaks      what the tests, the core on this Mac and the app leave behind (about 2 min)
 #   make pictures   docs/*.png, from invented data
+#   make lint       a strict reading of the code: warnings, static analysis, whitespace (under a minute)
 #   make check      our readings next to those of Apple's own tools (about a minute)
 #   make bench      what the core costs, without the app (about 3 minutes)
 #   make cost       whether the core has become dearer, counted instead of measured (seconds)
@@ -18,8 +19,14 @@ BUNDLE_ID ?= dev.statslite.app
 ARCH     ?= arm64
 STRIP    ?= strip -x
 MINOS    := 13.0
+# These fail only `make lint`, so that a newer compiler with new opinions can still build this.
+# Conversions that lose something need a cast. Not so a sign, or an int as a float: too many
+# are harmless.
+WARNINGS := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wshadow -Wconversion -Wno-sign-conversion \
+            -Wno-implicit-int-float-conversion -Wimplicit-fallthrough -Wmissing-prototypes -Wmissing-variable-declarations \
+            -Wstrict-prototypes -Wunreachable-code -Wcast-qual -Wimplicit-retain-self
 CFLAGS   := $(EXTRA) -Isrc/core -arch $(ARCH) -mmacosx-version-min=$(MINOS) -O3 -flto -fvisibility=hidden -fno-common \
-            -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fstack-protector-strong
+            $(WARNINGS) -fstack-protector-strong
 OBJCFLAGS:= $(CFLAGS) -fobjc-arc
 FRAMEWORKS := -framework AppKit -framework QuartzCore -framework CoreText -framework IOKit \
               -framework SystemConfiguration -framework ServiceManagement -framework CoreServices -framework IOSurface -framework UserNotifications
@@ -52,8 +59,7 @@ dev:
 TESTS     := $(patsubst tests/%,%,$(basename $(wildcard tests/test_*.[cm] tests/fuzz_*.c)))
 SANITIZE  ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 TESTDIR   ?= build/tests
-TESTFLAGS := -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) -O1 -g -Wall -Wextra -Wno-unused-parameter \
-             -Wno-missing-field-initializers $(SANITIZE)
+TESTFLAGS := -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) -O1 -g $(WARNINGS) $(SANITIZE)
 
 test: $(TESTS:%=$(TESTDIR)/%.ok)
 
@@ -94,6 +100,31 @@ $(TESTDIR)/fuzz_%: tests/fuzz_%.c $(TESTDIR)/libcore.a tests/test.h tests/fuzz.h
 
 .SECONDARY:
 
+# A file is read again when it, a header or the rules have changed. The warnings are those of
+# your own compiler. clang-tidy is not part of Apple's tools, so the version that everybody
+# uses here goes into build/ (32 MB, once). TIDY=... takes another one, TIDY=true does without.
+VENV      := build/lint/venv
+TIDY      ?= $(VENV)/bin/clang-tidy
+LINTED    := $(wildcard src/*/*.[cm] tests/*.[cm] tools/*.c bench/*.c)
+LINTFLAGS  = -Isrc/core -Isrc/app -Itools -mmacosx-version-min=$(MINOS) $(WARNINGS) $(if $(filter %.m,$<),-fobjc-arc)
+
+lint: whitespace $(LINTED:%=build/lint/%.ok)
+	@echo "nothing to complain about"
+
+whitespace:  # in every file git knows, see .gitattributes
+	@git diff --check $$(git hash-object -t tree /dev/null)
+
+build/lint/%.ok: % $(wildcard src/*/*.h tests/*.h tools/*.h bench/*.h) Makefile .clang-tidy $(filter $(VENV)/%,$(TIDY))
+	@mkdir -p $(dir $@)
+	@clang -fsyntax-only -Werror $(LINTFLAGS) $<
+	@$(if $(filter src/%,$<),$(TIDY) --quiet $< -- $(LINTFLAGS) -isysroot "$$(xcrun --show-sdk-path)")
+	@touch $@
+
+$(VENV)/bin/clang-tidy: tools/clang-tidy.txt
+	python3 -m venv $(VENV)
+	$(VENV)/bin/pip install --quiet --disable-pip-version-check --only-binary :all: --require-hashes -r $<
+	@touch $@
+
 check:
 	tools/check.sh
 
@@ -129,4 +160,4 @@ build/snapshot: tools/snapshot.c tools/demo.c $(CORE) src/core/*.h tools/demo.h 
 clean:
 	rm -rf build
 
-.PHONY: all install dev test tests threads leaks check bench cost cost-accept pictures clean
+.PHONY: all install dev test tests threads leaks lint whitespace check bench cost cost-accept pictures clean

@@ -1,0 +1,4 @@
+# For the whitespace check in `make lint`: no tabs in code, and no blanks at the end of a line.
+*.[chm] whitespace=tab-in-indent,trailing-space
+*.sh whitespace=tab-in-indent,trailing-space
+*.py whitespace=tab-in-indent,trailing-space

@@ -1,0 +1,39 @@
+# What `make lint` asks of src/ beyond the compiler's warnings: the static analyzer, and checks
+# for likely mistakes. Nothing here is about style. If a finding is wrong, put a NOLINT with the
+# reason beside it; a check that is mostly wrong is switched off here.
+#
+# Off, where the name does not say why:
+#   DeprecatedOrUnsafeBufferHandling  wants memcpy_s and snprintf_s, which macOS does not have
+#   insecureAPI.strcpy                copies constants here, and the address sanitizer watches
+#   NonLocalizedStringChecker         the app speaks English only
+#   Padding                           a struct is in the order that reads best
+#   implicit-widening...              rows times columns of a picture, far from 2 billion
+#   integer-division                  tile 4 is in row 4 / 3, as meant
+#   narrowing-conversions             -Wconversion does this
+#   suspicious-memory-comparison      what is compared byte by byte was cleared before
+#   unchecked-string-to-number...     what is no number counts as 0 here
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  concurrency-mt-unsafe,
+  misc-redundant-expression,
+  readability-misleading-indentation,
+  -clang-analyzer-optin.osx.cocoa.localizability.NonLocalizedStringChecker,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -clang-analyzer-security.insecureAPI.strcpy,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-inc-dec-in-conditions,
+  -bugprone-integer-division,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
+  -bugprone-suspicious-memory-comparison,
+  -bugprone-suspicious-string-compare,
+  -bugprone-switch-missing-default-case,
+  -bugprone-unchecked-string-to-number-conversion
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'src/'

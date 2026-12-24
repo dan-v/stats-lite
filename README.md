@@ -104,7 +104,7 @@ bench/      the core without the app, two builds against each other, and other a
 tools/      the invented machine, and the pictures above
 ```
 
-`make test` runs the tests, `make threads` and `make leaks` look for races and lost memory, `make check` compares every reading with Apple's own tools, `make bench` measures the core, `make pictures` draws the pictures, and `make dev` builds a copy with its own bundle ID that does not touch the settings of an installed one.
+`make test` runs the tests, `make lint` reads the code for likely mistakes, `make threads` and `make leaks` look for races and lost memory, `make check` compares every reading with Apple's own tools, `make bench` measures the core, `make pictures` draws the pictures, and `make dev` builds a copy with its own bundle ID that does not touch the settings of an installed one. [CONTRIBUTING.md](CONTRIBUTING.md) says when to run which.
 
 ## Limits
 
