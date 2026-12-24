@@ -423,6 +423,15 @@ static void the_top_app_used_the_most_in_all(void) {
     history_close();
 }
 
+static void nobody_before_the_first_reading(void) {  // the clock still says 0, and the range starts before that
+    char name[32];
+    float cores;
+    history_open(NULL);
+    CHECK(!history_top(-150, 150, name, sizeof name, &cores));
+    CHECK(!history_top(-3600, 0, name, sizeof name, &cores));
+    history_close();
+}
+
 static void names_are_cut_between_characters(void) {
     char name[64];
     float cores;
@@ -457,6 +466,7 @@ int main(void) {
     RUN(a_read_only_folder);
     RUN(odd_files);
     RUN(the_top_app_used_the_most_in_all);
+    RUN(nobody_before_the_first_reading);
     unlink(g_path);
     return report();
 }

@@ -332,9 +332,9 @@ int history_top(double from_unix, double to_unix, char *name, size_t cap, float 
     struct { const slot_t *slot; float sum; int minutes; } app[32], *best = NULL;
     int n = 0;
     int64_t to = (int64_t)(to_unix / 60);
-    for (int64_t k = MAX((int64_t)(from_unix / 60), to - HISTORY_MINUTES + 1); k <= to && g_file; k++) {
+    for (int64_t k = MAX(MAX((int64_t)(from_unix / 60), 1), to - HISTORY_MINUTES + 1); k <= to && g_file; k++) {
         const slot_t *s = &g_file->slot[k % HISTORY_MINUTES];
-        if (k <= 0 || s->minute != k || !s->top[0]) continue;
+        if (s->minute != k || !s->top[0]) continue;
         int i = 0, least = 0;
         for (; i < n && strcmp(app[i].slot->top, s->top); i++)
             if (app[i].sum < app[least].sum) least = i;
