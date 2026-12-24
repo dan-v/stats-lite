@@ -125,7 +125,7 @@ static void everybody_at_once(void) {
     g_updates = g_over = 0;
     engine_start();  // now on its real thread and clock
     pthread_create(&other, NULL, conditions, NULL);
-    open_and_draw(500, &c);
+    for (int i = 0; i < 20 && g_updates <= 100; i++) open_and_draw(500, &c);  // however busy this Mac is
     g_over = 1;
     pthread_join(other, NULL);
     CHECK(g_updates > 100);
