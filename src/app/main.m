@@ -154,6 +154,9 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
 - (void)statusItemVisibilityChanged:(StatusItem *)item { [self tellEngine]; }
 
 - (void)statusItem:(StatusItem *)item clickedMetric:(int)metric {
+    // Whoever clicks is there. Notices about locking are not an official part of macOS, and
+    // without this one that went missing would leave the tiles standing still.
+    _screensAsleep = _systemAsleep = _inactive = _locked = NO;
     int page = metric == M_TEMPERATURE ? M_CPU : metric == M_BATTERY ? M_POWER : metric;
     if (open_page() == page) [g_panel dismiss];
     else [self openPage:page];
@@ -187,7 +190,7 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     [self performSelector:@selector(showHighlight) withObject:nil afterDelay:0 inModes:@[NSDefaultRunLoopMode]];
 }
 
-- (void)showHighlight { [g_item.button highlight:open_page() >= 0]; }
+- (void)showHighlight { g_item.pressed = open_page() >= 0; }
 
 - (void)panelWantsSettings:(PanelWindow *)panel { [self showSettings:nil]; }
 
