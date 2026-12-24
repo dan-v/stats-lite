@@ -524,6 +524,7 @@ int main(int argc, char **argv) {
     while (g_pids < 350) start_process();
     close(mkstemp(g_path));
     config_default(&g_config);
+    config_parse_tiles(&g_config, "cpu:both,gpu:both,memory:both");
     g_config.alerts = (1u << A_COUNT) - 1;
     start_engine();
     RUN(hidden_minutes_are_complete);

@@ -20,7 +20,7 @@ static const char *tiles(config_t c) {
 
 static void a_new_user_gets_the_defaults(void) {
     config_t c = load(@{});
-    CHECK_STR(tiles(c), "cpu:both,gpu:both,memory:both");
+    CHECK_STR(tiles(c), "cpu:both,memory:both");
     CHECK(c.refresh == 2 && !c.monochrome && !c.alerts);
 }
 

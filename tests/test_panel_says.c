@@ -948,7 +948,7 @@ static const char *tile(int i) { return read_box(screen_of(&(canvas_t){.px = fra
 static float bar(int i, float y, float h, int back, color_t color) {
     const screen_t *k = screen_of(&(canvas_t){.px = frame(&g_sheet, g_sheet.front).px});
     const tile_t *t = &g_layout.tile[i];
-    float x = t->x + t->w - 5.5f - 4 * (float)back, low = 100, high = 0, fill = -1;
+    float x = t->x + t->w - 4 - (t->style == STYLE_BOTH ? 3 : 4) * (float)back, low = 100, high = 0, fill = -1;
     for (int j = 0; j < k->n; j++) {
         const mark_t *m = &k->mark[j];
         if (m->what != BOX || m->x0 > x || m->x1 < x || m->x1 - m->x0 > 7 || m->y0 < y || m->y1 > y + h) continue;

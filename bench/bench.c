@@ -85,6 +85,7 @@ static void processes(void) {
 static void drawing(void) {
     static state_t s;
     config_default(&s.config);
+    config_parse_tiles(&s.config, "cpu:both,gpu:both,memory:both");
     demo_snapshot(&s.snapshot);
     demo_history();
     s.now = DEMO_NOW;
@@ -124,6 +125,7 @@ static void measure(const char *name, int visible, int page, double seconds) {
 static void engine(double seconds) {
     config_t c;
     config_default(&c);
+    config_parse_tiles(&c, "cpu:both,gpu:both,memory:both");
     engine_init(&c, NULL, (engine_events_t){draw_app, NULL});
     engine_start();
     printf("The engine and its drawings, in thousands of instructions per second\n");

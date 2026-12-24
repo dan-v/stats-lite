@@ -4,7 +4,7 @@ A menu bar system monitor for Apple silicon Macs that costs next to nothing to r
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/menubar-dark.png">
-  <img src="docs/menubar-light.png" width="337" alt="Menu bar tiles: CPU, GPU and memory as capsules with a number and eight bars, a row of numbers only, and capsules for network, disk, power, temperature and battery">
+  <img src="docs/menubar-light.png" width="288" alt="Menu bar tiles: CPU, GPU and memory as capsules with a number and eight bars, a row of numbers only, and capsules for network, disk, power, temperature and battery">
 </picture>
 
 <picture>
@@ -23,9 +23,9 @@ You need a Mac with Apple silicon and macOS 13 or later.
 3. Open it. macOS says that it cannot check the app, because it is not notarized by Apple. Close that message, but don't let it move the app to the Trash.
 4. Open System Settings → Privacy & Security, scroll down to Security and click **Open Anyway**. The button is there for about an hour after you tried to open the app. macOS asks once more, and for your password, and from then on this version opens like any other app.
 
-There is no window and no Dock icon: Stats Lite appears in the menu bar, with CPU, GPU and memory. If you don't see it:
+There is no window and no Dock icon: Stats Lite appears in the menu bar, with CPU and memory. If you don't see it:
 
-- **Open the app a second time.** That shows its settings, where you can turn tiles off or make them narrower. Next to a notch macOS hides what does not fit.
+- **Open the app a second time.** That shows its settings, where you can turn tiles off or make them narrower. Next to a notch macOS hides the whole item when it does not fit.
 - On macOS 26 and later, look under System Settings → Menu Bar → Allow in the Menu Bar.
 
 **To update,** quit Stats Lite, download the new version and replace the old app with it. Settings and history stay. macOS blocks each new version once, so repeat step 4. "Check for Updates" in the settings opens the latest release in your browser; the app itself never goes online. [CHANGELOG.md](CHANGELOG.md) says what is new, and what changes for somebody coming from 0.1.0.

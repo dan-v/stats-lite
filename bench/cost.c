@@ -130,6 +130,7 @@ static void count(const char *name, int visible, int page, double settle, double
 static void count_all(void) {
     config_t c;
     config_default(&c);
+    config_parse_tiles(&c, "cpu:both,gpu:both,memory:both");
     engine_init(&c, NULL, (engine_events_t){draw_app, NULL});
     demo_history();
     count("menu-bar", 1, -1, 600, 3600);

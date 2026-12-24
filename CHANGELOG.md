@@ -20,10 +20,10 @@ Your tiles, their style, plain or colored graphs and your notifications are take
 - **The history starts anew.** The old file stays where it is, in `~/Library/Application Support/StatsLite`. Delete it if you don't plan to go back.
 - **The clock and Bluetooth tiles are gone.** The batteries of keyboards, mice and AirPods are on the Power page now, up to four of them.
 - **One update rate for all tiles:** 1, 2 or 5 seconds, 2 at first, and 5 in Low Power Mode. The rates you chose per tile are not used any more. Temperature and disk space are read less often than that.
-- **The small sparkline** is now the normal graph below the number, and labels can't be hidden.
+- **The small sparkline** is now eight bars beside the number, and labels can't be hidden.
 - **The "CPU!" warning** while the Mac is throttled is gone from the menu bar. The CPU page shows the thermal state, and there is a notification for it that you can turn on.
 - **Pointing at a tile** describes that tile only. For the peaks and the busiest app of the last hour, choose 1h on the CPU page and point at the graph.
-- **The disk tile** is off if you never changed the tiles or how they look. Turn it on in the settings. It now counts space that macOS could clear as used, so it may show more than before.
+- **The GPU and disk tiles** are off if you never changed the tiles or how they look. Turn them on in the settings. The disk tile now counts space that macOS could clear as used, so it may show more than before.
 - **The CPU notification** comes after 5 minutes above 90%, not after 30 seconds.
 - **The panel shows one metric at a time,** not all of them below each other. Load average, the list of recent CPU spikes and the GPU's split into renderer and tiler are gone.
 - The command line options, such as `--sample`, are gone.

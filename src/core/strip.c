@@ -18,29 +18,32 @@
 // stands above the bars, and a tile that is only a number has no capsule.
 #define BARS 8
 #define SECONDS_PER_BAR 24
-#define BAR 3.0f
+#define BAR 2.0f
+#define STACKED_BAR 3.0f  // below a label there is room
 #define BAR_GAP 1.0f
 #define ONE_BAR 6.0f
 #define INSET 3.0f     // above and below the bars
-#define PAD_LEFT 5.0f
-#define PAD_RIGHT 4.0f
-#define TEXT_GAP 3.0f  // between the number and the bars
+#define PAD_LEFT 4.0f
+#define PAD_RIGHT 3.0f
+#define TEXT_GAP 2.0f  // between the number and the bars
 #define RADIUS 5.0f
 #define LABEL_TOP 9.5f  // below a label that stands above its bars
 
-static float bars_width(metric_t m) { return metric_has_graph(m) ? BARS * (BAR + BAR_GAP) - BAR_GAP : ONE_BAR; }
+static int stacked(metric_t m, style_t style) { return style == STYLE_GRAPH && metric_has_graph(m); }
 
-static int stacked(const tile_t *t) { return t->style == STYLE_GRAPH && metric_has_graph(t->metric); }
+static float bar_width(metric_t m, style_t style) { return !metric_has_graph(m) ? ONE_BAR : stacked(m, style) ? STACKED_BAR : BAR; }
+
+static float bars_width(metric_t m, style_t style) { return metric_has_graph(m) ? BARS * (bar_width(m, style) + BAR_GAP) - BAR_GAP : ONE_BAR; }
 
 static float text_width(metric_t m, style_t style) { return style == STYLE_GRAPH ? 18 : m == M_NETWORK ? 35 : 25; }
 
 static float tile_width(metric_t m, style_t style) {
     if (style == STYLE_NUMBER) return m == M_NETWORK ? 38 : 30;
-    float text = style == STYLE_GRAPH && metric_has_graph(m) ? 0 : text_width(m, style) + TEXT_GAP;
-    return PAD_LEFT + text + bars_width(m) + PAD_RIGHT;
+    float text = stacked(m, style) ? 0 : text_width(m, style) + TEXT_GAP;
+    return PAD_LEFT + text + bars_width(m, style) + PAD_RIGHT;
 }
 
-static float space(style_t style) { return style == STYLE_NUMBER ? 5 : 2.5f; }  // on both sides of a tile
+static float space(style_t style) { return style == STYLE_NUMBER ? 5 : 1.5f; }  // on both sides of a tile
 
 void strip_layout(const config_t *c, const snapshot_t *s, strip_layout_t *out) {
     float x = 0;
@@ -90,15 +93,16 @@ int strip_reset(sheet_t *sheet, const strip_layout_t *l, float scale) {
 }
 
 static void draw_text(const canvas_t *c, const tile_t *t, const header_t *h, color_t ground) {
+    int above = stacked(t->metric, t->style);  // the text is, not beside the bars
     float left = t->x, right = t->x + t->w, middle = t->x + t->w / 2;
     if (t->style == STYLE_NUMBER) {
         gfx_clear(c, t->x, 0, t->w, STRIP_HEIGHT);
     } else {
         left += PAD_LEFT;
-        right = stacked(t) ? right - PAD_RIGHT : left + text_width(t->metric, t->style);
-        gfx_set(c, left, 0, right - left + (stacked(t) ? 0 : TEXT_GAP), stacked(t) ? LABEL_TOP : STRIP_HEIGHT, ground);
+        right = above ? right - PAD_RIGHT : left + text_width(t->metric, t->style);
+        gfx_set(c, left, 0, right - left + (above ? 0 : TEXT_GAP), above ? LABEL_TOP : STRIP_HEIGHT, ground);
     }
-    if (t->metric == M_NETWORK && !stacked(t)) {  // up above down, like the arrows
+    if (t->metric == M_NETWORK && !above) {  // up above down, like the arrows
         gfx_number(c, F_TILE_RATE, left, 9.5f, ALIGN_LEFT, CH_UP, h->ink2);
         gfx_number(c, F_TILE_RATE, right, 9.5f, ALIGN_RIGHT, h->second, h->ink);
         gfx_number(c, F_TILE_RATE, left, 19.5f, ALIGN_LEFT, CH_DOWN, h->ink2);
@@ -110,7 +114,7 @@ static void draw_text(const canvas_t *c, const tile_t *t, const header_t *h, col
         gfx_text(c, F_TILE_LABEL, middle, 8, ALIGN_CENTER, t->w, h->label, h->ink2);
         gfx_number(c, F_TILE_NUMBER, middle, 19, ALIGN_CENTER, h->value, h->ink);
     } else if (t->style == STYLE_GRAPH) {
-        gfx_text(c, F_TILE_LABEL, left, stacked(t) ? 8 : 14, ALIGN_LEFT, 0, h->label, h->ink2);
+        gfx_text(c, F_TILE_LABEL, left, above ? 8 : 14, ALIGN_LEFT, 0, h->label, h->ink2);
     } else {
         gfx_text(c, F_TILE_LABEL, left, 8.5f, ALIGN_LEFT, 0, h->label, h->ink2);
         gfx_number(c, F_TILE_VALUE, left, 18.5f, ALIGN_LEFT, h->value, h->ink);
@@ -119,13 +123,13 @@ static void draw_text(const canvas_t *c, const tile_t *t, const header_t *h, col
 
 // Where the bars of a row stand. Two rows are as high as the two numbers beside them.
 static void row_of_bars(const tile_t *t, int rows, int row, float *y, float *h) {
-    float top = stacked(t) ? LABEL_TOP : INSET;
+    float top = stacked(t->metric, t->style) ? LABEL_TOP : INSET;
     *h = (STRIP_HEIGHT - INSET - top - (float)(rows - 1) * 2) / (float)rows;
     *y = top + (float)row * (*h + 2);
 }
 
 static void draw_bar(const canvas_t *c, const tile_t *t, const picture_t *p, int row, int i) {
-    float w = p->bars > 1 ? BAR : ONE_BAR, x = t->x + t->w - PAD_RIGHT - bars_width(t->metric) + (float)i * (BAR + BAR_GAP), y, h;
+    float w = bar_width(t->metric, t->style), x = t->x + t->w - PAD_RIGHT - bars_width(t->metric, t->style) + (float)i * (w + BAR_GAP), y, h;
     row_of_bars(t, p->rows, row, &y, &h);
     float filled = fmaxf((float)p->level[row][i], 0) / c->scale;
     gfx_set(c, x, y, w, h - filled, p->track);

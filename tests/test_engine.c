@@ -64,6 +64,7 @@ static int run(double seconds) {  // returns the number of steps
 static void reset(unsigned alerts) {
     config_t c;
     config_default(&c);
+    config_parse_tiles(&c, "cpu:both,gpu:both,memory:both");
     c.alerts = alerts;
     engine_configure(&c);
     engine_watch(1, -1);
@@ -102,6 +103,7 @@ static void a_page_brings_its_own_sources(void) {
     config_t config;
     uint16_t closed[SRC_COUNT], open[SRC_COUNT], hidden[SRC_COUNT];
     config_default(&config);
+    config_parse_tiles(&config, "cpu:both,gpu:both,memory:both");
     engine_plan(&config, 1, -1, 0, closed);
     engine_plan(&config, 0, M_POWER, 0, hidden);
     for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
@@ -503,6 +505,7 @@ int main(void) {
                          .has_battery = 1, .battery = 0.8f, .plugged_in = 1, .battery_minutes = -1};
     config_t c;
     config_default(&c);
+    config_parse_tiles(&c, "cpu:both,gpu:both,memory:both");
     engine_init(&c, NULL, (engine_events_t){updated, alert});
     RUN(reads_only_what_is_shown);
     RUN(hidden_means_once_a_minute);

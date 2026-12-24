@@ -78,6 +78,7 @@ static void open_and_draw(int times, config_t *c) {  // what the main thread doe
 static void everybody_at_once(void) {
     config_t c;
     config_default(&c);
+    config_parse_tiles(&c, "cpu:both,gpu:both,memory:both");
     c.alerts = ~0u;
     engine_init(&c, NULL, (engine_events_t){updated, alert});
     const state_t *s = engine_lock();

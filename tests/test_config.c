@@ -27,11 +27,11 @@ static void no_tiles_is_a_choice(void) {
 static void nonsense_leaves_the_config_alone(void) {
     config_t c;
     config_default(&c);
-    CHECK(c.tiles == 3 && c.refresh == 2);
+    CHECK(c.tiles == 2 && c.refresh == 2);
     CHECK(!config_parse_tiles(&c, ""));
     CHECK(!config_parse_tiles(&c, "clock:text,weather"));
     CHECK(!config_parse_tiles(&c, ",,:,::"));
-    CHECK(c.tiles == 3 && c.tile[0].metric == M_CPU);
+    CHECK(c.tiles == 2 && c.tile[0].metric == M_CPU);
     CHECK_STR(round_trip("clock:text,cpu:both,,cpu:number,disk:wat,"), "cpu:both,disk:number");
 }
 
