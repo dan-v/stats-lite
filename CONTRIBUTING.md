@@ -16,7 +16,7 @@ The first `make lint` downloads clang-tidy into `build/`, because Apple does not
 | memory, windows, Core Foundation objects | `make leaks` |
 | a reading of the system | `make check`, which compares with Apple's own tools |
 | anything that runs at every update | `make cost`; `make cost-accept` if it is worth the price |
-| how something looks | `make pictures` |
+| how something is drawn | `make looks`, which shows what looks different; `make pictures` if it was meant to |
 
 The comments at the top of the [Makefile](Makefile) list the rest. GitHub runs lint, tests, threads, leaks and cost on every push.
 

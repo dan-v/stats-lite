@@ -94,10 +94,14 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # What was built above, on the oldest macOS GitHub has for Apple silicon.
-  older-macos:
+  # What was built above, on the oldest and the newest macOS GitHub has for Apple silicon.
+  other-macos:
     needs: build
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, xcode-27]  # the second one is macOS 27
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -134,7 +138,7 @@ jobs:
   # The only job that may write to the repository. A practice run is everything but this.
   release:
     if: needs.build.outputs.version && (github.event_name == 'push' || inputs.publish)
-    needs: [build, older-macos, threads-and-leaks]
+    needs: [build, other-macos, threads-and-leaks]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

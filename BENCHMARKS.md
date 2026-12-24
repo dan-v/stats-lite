@@ -31,7 +31,7 @@ Each app is set to show CPU and memory as numbers, updated every 2 seconds, and 
 - **Runs count only if the item was visible** before and after. More metrics do not fit next to a notch with every app, and an item that macOS hides may do less work.
 - **How often each app really updates** is counted for 12 seconds after every run, and noted if it is more often than every 2 seconds.
 - **The numbers are means over time**, so they include rare work as far as it fell into the runs. For Stats Lite that is most of it: a typical update costs less, and the rest is a look at who keeps the CPU busy. How much of that falls into a run differs: the run left out here came to 0.56 million, and earlier versions on a busier machine to between 0.55 and 1.0. What an app does less than once a minute can be missed.
-- **Not compared:** the panels, which show different things. Ours costs far more than the menu bar while it is open, see below. Nor what an app costs before the warm-up ends.
+- **Not compared:** the four tiles with bars that Stats Lite starts with, which cost more than the two numbers here, and the panels, which show different things. Our panel costs far more than the menu bar while it is open, see below. Nor what an app costs before the warm-up ends.
 - **Chosen by us:** the metrics, the update rate and the machine are what we think is typical, and the settings are in the script. If one of them is unfair to an app, please open an issue.
 
 To repeat it, with the screen on and unlocked, in about 45 minutes:

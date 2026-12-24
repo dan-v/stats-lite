@@ -26,10 +26,11 @@ You need a Mac with Apple silicon and macOS 13 or later.
 
 There is no window and no Dock icon: Stats Lite appears in the menu bar, with CPU, GPU, memory and disk. If you don't see it:
 
-- **Open the app a second time.** That shows its settings, where you can turn tiles off or make them narrower: choose Bars or Number instead of Both. The four tiles need about 240 points, and next to a notch macOS hides the whole item when it does not fit.
+- **The menu bar may be full.** The four tiles need about 240 points, and next to a notch that can be too much. macOS 27 then shows a « button with the tiles behind it, older versions hide them without a word.
+- **Open the app a second time.** That shows its settings, where you can turn tiles off or make them narrower: choose Bars or Number instead of Both.
 - On macOS 26 and later, look under System Settings → Menu Bar → Allow in the Menu Bar.
 
-**To update,** quit Stats Lite, download the new version and replace the old app with it. Settings and history stay. macOS blocks each new version once, so repeat steps 3 to 5. "Check for Updates" in the settings opens the latest release in your browser; the app itself never goes online. [CHANGELOG.md](CHANGELOG.md) says what is new, and what changes for somebody coming from 0.1.0.
+**To update,** quit Stats Lite, download the new version and replace the old app with it. Settings, history and "Open at login" stay. macOS blocks each new version once, so repeat steps 3 to 5. "Check for Updates" in the settings opens the latest release in your browser; the app itself never goes online. [CHANGELOG.md](CHANGELOG.md) says what is new, and what changes for somebody coming from 0.1.0.
 
 **To remove it,** turn off "Open at login", quit it and delete the app. Its history is in `~/Library/Application Support/dev.statslite.app`, and `defaults delete dev.statslite.app` forgets the settings.
 
@@ -81,7 +82,7 @@ On an M1 Pro, with CPU and memory as numbers, updated every 2 seconds, the app a
 </picture>
 <!-- until here -->
 
-One core of that machine retires billions of instructions a second. While the item is hidden, the screen locked or the Mac asleep, it reads about once a minute at most.
+One core of that machine retires billions of instructions a second. While the item is hidden, the screen locked or the Mac asleep, it reads about once a minute at most. macOS 27 does not say when the menu bar is hidden, in full screen for example, so there the tiles only slow down to every 5 seconds.
 
 <sub>Free monitors, each set to show CPU and memory as numbers every 2 seconds. [BENCHMARKS.md](BENCHMARKS.md) has the versions, the limits of the comparison, and the one command that repeats it.</sub>
 
@@ -90,7 +91,7 @@ One core of that machine retires billions of instructions a second. While the it
 A C core without any UI, and a thin AppKit shell around it.
 
 - One engine thread reads what is due and sleeps until the next thing is. All periods hang on the same clock, so metrics share wake-ups.
-- What is not on screen is read once in 30 seconds for the history, and once a minute while the item is hidden. An idle GPU is read less and less often, down to every 8 seconds, but at once when the CPU gets busier.
+- What is not on screen is read once in 30 seconds for the history, and once a minute while macOS says that the item is hidden. An idle GPU is read less and less often, down to every 8 seconds, but at once when the CPU gets busier.
 - Tiles are drawn into an IOSurface with several frames side by side. Showing the next frame only moves the layer's `contentsRect`, from the engine's thread, and only if a pixel would differ.
 - Apps are read only while the panel is open, idle ones less often. While the CPU is busy, or one program has kept a core busy for 5 minutes, they are also read every 1 to 5 minutes, less often the longer nothing changes, so that the graph can say who it was.
 - A week of minutes sits in a memory-mapped file in Application Support.
@@ -104,11 +105,11 @@ bench/      the core without the app, two builds against each other, and other a
 tools/      the invented machine, and the pictures above
 ```
 
-`make test` runs the tests, `make lint` reads the code for likely mistakes, `make threads` and `make leaks` look for races and lost memory, `make check` compares every reading with Apple's own tools, `make bench` measures the core, `make pictures` draws the pictures, and `make dev` builds a copy with its own bundle ID that does not touch the settings of an installed one. [CONTRIBUTING.md](CONTRIBUTING.md) says when to run which.
+`make test` runs the tests, `make lint` reads the code for likely mistakes, `make threads` and `make leaks` look for races and lost memory, `make check` compares every reading with Apple's own tools, `make bench` measures the core, `make looks` tells whether anything looks different than before, `make pictures` draws the pictures, and `make dev` builds a copy with its own bundle ID that does not touch the settings of an installed one. [CONTRIBUTING.md](CONTRIBUTING.md) says when to run which.
 
 ## Limits
 
-- Tested on macOS 27, and by CI on 26 and 15. It is built for 13 and 14 too, but was never tried there.
+- Used on macOS 27, and tested by CI on 27, 26 and 15. It is built for 13 and 14 too, but was never tried there.
 - Built with an SDK older than macOS 26, the panel has the older translucent background instead of glass.
 - Apple silicon only. GPU, sensor, power and per-app network figures come from interfaces Apple does not document, and may need work for a new chip or macOS.
 - Processes of other users, the system's included, can only be read as part of the launchd job they belong to.

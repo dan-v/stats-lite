@@ -1,5 +1,28 @@
 # Changes
 
+## 0.2.1
+
+Fixes only, most of them for macOS 27.
+
+**Menu bar**
+
+- The first click after the right-click menu counts again. It used to be lost.
+- The tiles move on every display. Except on the one in use they stood still.
+- On macOS 27 the tiles look pressed while the panel is open, are there at once after a start, and are read less often while the menu bar is hidden.
+- VoiceOver reads the tiles, and its own keys open the panel.
+- Opened from another folder while an older copy runs, the newer one takes over, with the history. Before, there were two.
+
+**Readings**
+
+- No false disk warning in the first minute after a start. On disks larger than 500 GB the warning comes at 50 GB free, not at 10%.
+- The network number no longer drops to 0 for a moment when the panel opens or closes.
+- Battery health is the figure System Settings shows.
+- USB sticks and SD cards should now be found on macOS 13 too. Nobody has tried it there yet.
+
+**Settings**
+
+- The note about refused notifications no longer pushes the labels aside.
+
 ## 0.2.0
 
 Rewritten from the ground up, with a new panel and a settings window.
@@ -29,7 +52,7 @@ Your tiles, their style, plain or colored graphs and your notifications are take
 - **The panel shows one metric at a time,** not all of them below each other. Load average, the list of recent CPU spikes and the GPU's split into renderer and tiler are gone.
 - The command line options, such as `--sample`, are gone.
 
-To update, quit Stats Lite and replace the app in the Applications folder. macOS blocks the new version once, like the first one: allow it under System Settings → Privacy & Security → Open Anyway. If "Open at login" is off afterwards, turn it on again in the settings.
+To update, quit Stats Lite and replace the app in the Applications folder. macOS blocks the new version once, like the first one: allow it under System Settings → Privacy & Security → Open Anyway.
 
 Needs a Mac with Apple silicon and macOS 13 or later. Tested on macOS 15, 26 and 27.
 
