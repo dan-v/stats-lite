@@ -6,6 +6,8 @@
 #include <libkern/OSThermalNotification.h>
 #include <notify.h>
 #include <stdatomic.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 
 #import "PanelWindow.h"
 #import "Preferences.h"
@@ -63,8 +65,33 @@ static NSString *history_path(void) {  // by bundle ID, so that a test build kee
     return [folder stringByAppendingPathComponent:@"history"];
 }
 
+static struct timeval started(pid_t pid) {
+    struct kinfo_proc p = {0};
+    size_t size = sizeof p;
+    sysctl((int[]){CTL_KERN, KERN_PROC, KERN_PROC_PID, pid}, 4, &p, &size, NULL, 0);
+    return p.kp_proc.p_starttime;
+}
+
+// An older copy that still runs, mostly the last version when a new one was opened right from the
+// download, makes way: two would mean two items, and only the first can write the history.
+static void take_over(void) {
+    pid_t me = getpid();
+    struct timeval mine = started(me);
+    for (NSRunningApplication *other in [NSRunningApplication runningApplicationsWithBundleIdentifier:NSBundle.mainBundle.bundleIdentifier ?: @""]) {
+        pid_t pid = other.processIdentifier;
+        if (pid == me || pid <= 0) continue;
+        // From the kernel: AppKit has no date for a copy started from a shell. Of two that began
+        // together only one may go, or both would.
+        struct timeval its = started(pid);
+        if (timercmp(&its, &mine, >) || (timercmp(&its, &mine, ==) && pid > me)) continue;
+        [other terminate];
+        for (int i = 0; i < 60 && kill(pid, 0) == 0; i++) usleep(50000);  // three seconds at most
+    }
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     config_t config;
+    take_over();
     preferences_load(&config);
     engine_init(&config, history_path().fileSystemRepresentation, (engine_events_t){updated, alert});
     g_item = [StatusItem new];
