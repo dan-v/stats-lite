@@ -5,6 +5,15 @@ on:
     branches: ['**']
     tags: ['v*']
   pull_request:
+  workflow_dispatch:  # the "Run workflow" button, see docs/releasing.md
+    inputs:
+      version:
+        description: Version, such as 0.2.0
+        required: true
+      publish:
+        description: Publish it. Without this it is a practice run.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,16 +22,31 @@ jobs:
   build:
     runs-on: macos-26  # the SDK has to know the glass background
     timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}  # empty when this is not for a release
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Set version
+        id: version
+        if: inputs.version || startsWith(github.ref, 'refs/tags/v')
+        env:
+          TYPED: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
-          v=${GITHUB_REF_NAME#v}
+          fail() { echo "::error::$1"; exit 1; }
+          v=${TYPED:-$GITHUB_REF_NAME}
+          v=${v#v}
+          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "'$v' is not a version such as 0.2.0"
+          tools/changes.sh "$v" >/dev/null || fail "CHANGELOG.md says nothing about $v"
+          if [ -n "$TYPED" ]; then
+            [ "$PUBLISH" = false ] || [ "$GITHUB_REF" = refs/heads/main ] || fail "Releases are made from main"
+            tag=$(git ls-remote origin "refs/tags/v$v")
+            [ -z "$tag" ] || fail "v$v exists already"
+          fi
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $v" resources/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" resources/Info.plist
-          tools/changes.sh "$v" >/dev/null  # rather now than after all the tests
+          echo "version=$v" >>"$GITHUB_OUTPUT"
 
       - name: Build
         run: make
@@ -42,10 +66,19 @@ jobs:
           ditto -c -k --keepParent "dist/Stats Lite.app" StatsLite.zip
           shasum -a 256 StatsLite.zip
 
+      - name: Release notes
+        if: steps.version.outputs.version
+        run: |
+          tools/changes.sh "${{ steps.version.outputs.version }}" >notes.md
+          printf '\n%s\n' "This build is not notarized by Apple, so macOS blocks its first launch. The [README](https://github.com/$GITHUB_REPOSITORY#install) says how to open it." >>notes.md
+          cat notes.md >>"$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         with:
           name: StatsLite
-          path: StatsLite.zip
+          path: |
+            StatsLite.zip
+            notes.md
 
       # The tests once more, without the sanitizers' libraries, for a Mac that has not built them.
       - name: Pack the tests
@@ -96,25 +129,25 @@ jobs:
       - name: Leaks
         run: make -j4 leaks
 
-  # The only job that may write to the repository, and only for a version tag.
+  # The only job that may write to the repository. A practice run is everything but this.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.version && (github.event_name == 'push' || inputs.publish)
     needs: [build, older-macos, threads-and-leaks]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/download-artifact@v4
         with:
           name: StatsLite
 
+      # Makes the tag too, unless a pushed tag started this.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.build.outputs.version }}
         run: |
-          tools/changes.sh "${GITHUB_REF_NAME#v}" >notes.md
-          printf '\n%s\n' "This build is not notarized by Apple, so macOS blocks its first launch. The [README](https://github.com/$GITHUB_REPOSITORY#install) says how to open it." >>notes.md
-          gh release create "$GITHUB_REF_NAME" StatsLite.zip --verify-tag --title "Stats Lite $GITHUB_REF_NAME" --notes-file notes.md
+          if [ "$GITHUB_EVENT_NAME" = push ]; then tag=--verify-tag; else tag=--target=$GITHUB_SHA; fi
+          gh release create "$TAG" StatsLite.zip "$tag" --title "Stats Lite $TAG" --notes-file notes.md
