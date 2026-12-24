@@ -28,10 +28,10 @@
 #define ROW_H 20.0f
 #define CHART_SPARE 12.0f  // what the chart can do without before an app has to go
 #define FACT_H 18.0f
-#define HALF ((CONTENT - 16) / 2)  // two columns: facts and accessories
+#define HALF ((CONTENT - 16) / 2)  // two columns: facts, accessories and drives
 #define CORES_H 26.0f
 #define BAR_H 14.0f
-#define ACCESSORY_H 22.0f
+#define ITEM_H 22.0f  // an accessory or a drive
 #define APPS_HEAD 16.0f
 #define SECTION_GAP 8.0f
 
@@ -694,18 +694,43 @@ static void draw_parts(draw_t *d, const part_t *p, int n, double total) {
     say(d, PAD, y, CONTENT, h, "Divided into", spoken);
 }
 
+static void draw_item(draw_t *d, float x, float y, float w, const char *name, const char *value, float level, color_t color) {
+    float room = w - gfx_number_width(F_CAPTION, d->c->scale, value) - 8;
+    text(d, F_CAPTION, x, y + 10, ALIGN_LEFT, room, name, d->t->ink2);
+    number(d, F_CAPTION, x + w, y + 10, ALIGN_RIGHT, value, d->t->ink);
+    draw_gauge(d, x, y + 14, w, 3, level, color);
+    say(d, x, y, w, 18, name, value);
+}
+
 static void draw_accessories(draw_t *d) {
     const snapshot_t *s = &d->s->snapshot;
     for (int i = 0; i < s->accessories; i++) {
-        const char *name = s->accessory[i].name;
-        float level = s->accessory[i].level, x = half_x(i), y = d->extra_top + (float)(i / 2) * ACCESSORY_H;
+        float level = s->accessory[i].level;
         char percent[FMT_CAP];
         fmt_percent(percent, level);
-        text(d, F_CAPTION, x, y + 10, ALIGN_LEFT, HALF - 34, name, d->t->ink2);
-        number(d, F_CAPTION, x + HALF, y + 10, ALIGN_RIGHT, percent, d->t->ink);
-        draw_gauge(d, x, y + 14, HALF, 3, level, level <= 0.2f ? d->t->attention[CRITICAL] : d->t->metric[M_POWER]);
-        say(d, x, y, HALF, 18, name, percent);
+        draw_item(d, half_x(i), d->extra_top + (float)(i / 2) * ITEM_H, HALF, s->accessory[i].name, percent, level,
+                  level <= 0.2f ? d->t->attention[CRITICAL] : d->t->metric[M_POWER]);
     }
+}
+
+// Below the bar of the startup disk. No warning color: backups fill a drive up, and that is fine.
+static void draw_drives(draw_t *d) {
+    const snapshot_t *s = &d->s->snapshot;
+    int shown = s->drives > MAX_DRIVES ? MAX_DRIVES - 1 : s->drives;
+    float top = d->extra_top + BAR_H + SECTION_GAP, w = s->drives == 1 ? CONTENT : HALF;
+    char value[FMT_CAP + 8];
+    for (int i = 0; i < shown; i++) {
+        double total = (double)s->drive[i].total, free = (double)s->drive[i].free;
+        fmt_bytes(value, free);
+        strlcat(value, " free", sizeof value);
+        draw_item(d, half_x(i), top + (float)(i / 2) * ITEM_H, w, s->drive[i].name, value, total > 0 ? (float)(1 - free / total) : 0, d->t->metric[M_DISK]);
+    }
+    if (shown == s->drives) return;
+    float x = half_x(shown), y = top + (float)(shown / 2) * ITEM_H;
+    snprintf(value, sizeof value, "%d more drives", s->drives - shown);
+    text(d, F_CAPTION, x, y + 10, ALIGN_LEFT, w, value, d->t->ink2);
+    snprintf(value, sizeof value, "%d", s->drives - shown);
+    say(d, x, y, w, 18, "More drives", value);
 }
 
 static void draw_extra(draw_t *d, int unused) {
@@ -724,6 +749,7 @@ static void draw_extra(draw_t *d, int unused) {
     case M_DISK: {
         double free = (double)s->disk_free, purgeable = (double)s->disk_purgeable, total = (double)s->disk_total;
         draw_parts(d, (part_t[]){{"in use", total - free - purgeable, color}, {"can be freed", purgeable, with_alpha(color, SECOND_SHADE)}, {"free", free, rest}}, 3, total);
+        draw_drives(d);
         break;
     }
     case M_POWER: draw_accessories(d); break;
@@ -733,8 +759,9 @@ static void draw_extra(draw_t *d, int unused) {
 static float extra_height(const view_t *v, const snapshot_t *s) {
     switch (v->page) {
     case M_CPU: return CORES_H + 14;
-    case M_MEMORY: case M_DISK: return BAR_H;
-    case M_POWER: return ACCESSORY_H * (float)((s->accessories + 1) / 2);
+    case M_MEMORY: return BAR_H;
+    case M_DISK: return BAR_H + (s->drives ? SECTION_GAP + ITEM_H * (float)((MIN(s->drives, MAX_DRIVES) + 1) / 2) : 0);
+    case M_POWER: return ITEM_H * (float)((s->accessories + 1) / 2);
     default: return 0;
     }
 }

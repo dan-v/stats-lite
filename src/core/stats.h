@@ -10,6 +10,7 @@ typedef enum { M_CPU, M_GPU, M_MEMORY, M_NETWORK, M_DISK, M_POWER, M_TEMPERATURE
 #define MAX_CLUSTERS 3
 #define MAX_FANS 4
 #define MAX_ACCESSORIES 4
+#define MAX_DRIVES 4
 
 #define LONG_GAP 150  // seconds without a reading: the Mac slept, and what was before says nothing about now
 #define TOO_SOON 0.2  // seconds; over less than that a rate says little, and its peak would stay in the history
@@ -40,6 +41,10 @@ typedef struct {
     uint64_t disk_total, disk_free;
     uint64_t disk_purgeable;  // what macOS would delete to make room; Finder counts it as available
     double disk_read, disk_write;
+
+    // External drives
+    int drives;  // may be more than there is room for below
+    struct { char name[64]; uint64_t total, free; } drive[MAX_DRIVES];
 
     // Sensors; 0: not available
     float watts;               // whole system

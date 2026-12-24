@@ -83,7 +83,7 @@ void engine_plan(const config_t *c, int visible, int page, int low_power, uint16
     case M_CPU: period[SRC_CORES] = 1; at_least(&period[SRC_CPU_TEMP], 2); break;
     case M_GPU: period[SRC_GPU_TEMP] = 2; break;
     case M_MEMORY: period[SRC_SWAP] = 2; break;
-    case M_DISK: period[SRC_PURGEABLE] = 600; break;
+    case M_DISK: period[SRC_PURGEABLE] = 600; period[SRC_DRIVES] = 2; break;
     case M_POWER: period[SRC_FANS] = 4; period[SRC_POWER_DETAIL] = 60; break;
     default: break;
     }

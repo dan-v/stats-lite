@@ -13,6 +13,7 @@ typedef enum {
     SRC_DISK,        // rates of the startup disk
     SRC_DISK_SPACE,
     SRC_PURGEABLE,   // asks for an estimate that arrives with a later SRC_DISK_SPACE. 90 M instructions!
+    SRC_DRIVES,      // space on external ones
     SRC_WATTS,
     SRC_CPU_TEMP,
     SRC_GPU_TEMP,

@@ -120,7 +120,7 @@ static void everybody_sees_the_latest(void) {
 
 static void a_page_brings_its_own_sources(void) {
     static const struct { int page; source_t source; } c[] = {
-        {M_CPU, SRC_CORES}, {M_GPU, SRC_GPU_TEMP}, {M_MEMORY, SRC_SWAP}, {M_DISK, SRC_PURGEABLE}, {M_POWER, SRC_FANS}, {M_POWER, SRC_POWER_DETAIL},
+        {M_CPU, SRC_CORES}, {M_GPU, SRC_GPU_TEMP}, {M_MEMORY, SRC_SWAP}, {M_DISK, SRC_PURGEABLE}, {M_DISK, SRC_DRIVES}, {M_POWER, SRC_FANS}, {M_POWER, SRC_POWER_DETAIL},
     };
     config_t config;
     uint16_t closed[SRC_COUNT], open[SRC_COUNT], hidden[SRC_COUNT];

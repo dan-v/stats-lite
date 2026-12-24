@@ -1,5 +1,6 @@
 #include "sampler.h"
 
+#include "drives.h"
 #include "ioreg.h"
 #include "power.h"
 
@@ -174,13 +175,7 @@ static _Atomic uint64_t g_purgeable;
 static void find_disk(void) {
     struct statfs fs;
     if (statfs("/", &fs) != 0 || strncmp(fs.f_mntfromname, "/dev/", 5)) return;
-    io_registry_entry_t e = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, fs.f_mntfromname + 5)), up;
-    while (e && !IOObjectConformsTo(e, "IOBlockStorageDriver")) {
-        if (IORegistryEntryGetParentEntry(e, kIOServicePlane, &up) != KERN_SUCCESS) up = 0;
-        IOObjectRelease(e);
-        e = up;
-    }
-    g_disk = e;
+    g_disk = drives_driver(fs.f_mntfromname + 5);
 }
 
 static int read_disk(double now, snapshot_t *s) {
@@ -296,6 +291,7 @@ unsigned sampler_collect(unsigned sources, double now, snapshot_t *s) {
     READ(SRC_DISK, read_disk(now, s));
     READ(SRC_DISK_SPACE, read_disk_space(s));
     READ(SRC_PURGEABLE, estimate_purgeable());
+    READ(SRC_DRIVES, drives_read(s));
     READ(SRC_BATTERY, power_battery(s));  // before the watts: which sensor to trust depends on it
     READ(SRC_WATTS, power_watts(s));
     READ(SRC_CPU_TEMP, power_cpu_temp(s));

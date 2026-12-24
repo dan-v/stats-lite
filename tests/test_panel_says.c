@@ -788,6 +788,41 @@ static void accessories_show_their_charge(void) {
     }
 }
 
+static void drives_show_what_is_free(void) {
+    const theme_t *t = theme(0);
+    usual();
+    show(M_DISK);
+    float without = region(R_CHART, 0)->h;
+    snapshot_t *s = &g_state.snapshot;
+    for (int i = 0; i < MAX_DRIVES; i++) snprintf(s->drive[i].name, sizeof s->drive[i].name, "Drive %d", i + 1), s->drive[i].total = 1000000000000, s->drive[i].free = 100000000000ull * (unsigned)(i + 1);
+    for (s->drives = 1; s->drives <= MAX_DRIVES + 2; s->drives++) {
+        int shown = s->drives > MAX_DRIVES ? MAX_DRIVES - 1 : s->drives;
+        show(M_DISK);
+        CHECK(region(R_CHART, 0)->h < without);
+        for (int i = 0; i < MAX_DRIVES; i++) {
+            char name[16], left[16];
+            snprintf(name, sizeof name, "Drive %d", i + 1), snprintf(left, sizeof left, "%d00 GB free", i + 1);
+            const mark_t *m = text_below(chart_end(), name);
+            CHECK((m != NULL) == (i < shown));
+            if (!m) continue;
+            CHECK_STR(fact(name), left);
+            const region_t below = {R_NONE, 0, m->x0, m->base, s->drives == 1 ? PANEL_WIDTH - 24 : PANEL_WIDTH / 2 - 16, 10};
+            CHECK_NEAR(across(shape(BOX, &below, t->metric[M_DISK], 0)) / across(shape(BOX, &below, t->track, 0)), 0.9 - 0.1 * i, 0.01);
+        }
+        CHECK((text_below(chart_end(), "2 more drives") != NULL) == (s->drives == MAX_DRIVES + 1));
+        char label[64], value[MAX_SPOKEN];
+        panel_describe(&g_region[g_regions - g_state.apps - 3], &(view_t){.page = M_DISK}, &g_state, label, value);  // the last one before the apps
+        CHECK_STR(label, s->drives > MAX_DRIVES ? "More drives" : s->drive[s->drives - 1].name);
+        if (s->drives == MAX_DRIVES + 1) CHECK_STR(value, "2");
+    }
+    s->drives = 0;
+    show(M_DISK);
+    CHECK(region(R_CHART, 0)->h == without);
+    s->drives = 1, s->drive[0].total = s->drive[0].free = 0;  // a volume that does not say
+    show(M_DISK);
+    CHECK(text_below(chart_end(), "Drive 1") != NULL);
+}
+
 static void rows_say_who_uses_how_much(void) {
     static const struct { const char *first, *second, *title, *more; } want[PAGE_COUNT] = {
         [M_CPU] = {"Xcode 284%", "Safari 142%", "100% = one core", ""}, [M_GPU] = {"Xcode 40.0%", "Safari 20.0%", "of the GPU", ""},
@@ -878,6 +913,8 @@ static void the_largest_numbers_fit(void) {
     s->watts = 412, s->fans = MAX_FANS, s->fan_rpm[0] = s->fan_rpm[1] = s->fan_rpm[2] = s->fan_rpm[3] = 12000, s->battery_cycles = 10000;
     s->accessories = MAX_ACCESSORIES;
     for (int i = 0; i < MAX_ACCESSORIES; i++) memset(s->accessory[i].name, 'W', sizeof s->accessory[i].name - 1);
+    s->drives = MAX_DRIVES;
+    for (int i = 0; i < MAX_DRIVES; i++) memset(s->drive[i].name, 'W', sizeof s->drive[i].name - 1), s->drive[i].total = 16000000000000, s->drive[i].free = 999000000000;
     strcpy(s->address, "255.255.255.255");
     static const float most[PAGE_COUNT] = {[M_CPU] = 64, [M_GPU] = 1, [M_MEMORY] = 1.5e12f, [M_NETWORK] = 999e6f, [M_DISK] = 999e6f, [M_POWER] = 400};
     for (int page = 0; page < PAGE_COUNT; page++) {
@@ -905,6 +942,7 @@ static void nothing_old_stays_on_screen(void) {
         apps(k % 7 == 0 ? 0 : 1 + k % APP_ROWS);
         g_state.snapshot.cpu = (float)(k % 11) / 11;
         g_state.snapshot.accessories = k % 3;
+        g_state.snapshot.drives = k / 5 % (MAX_DRIVES + 2);
         g_state.snapshot.online = k % 13 != 0;
         canvas_t at = canvas(&frame[k % 3]), was = canvas(&frame[(k + 2) % 3]);
         region_t r[MAX_REGIONS];
@@ -1042,6 +1080,7 @@ int main(void) {
     RUN(bars_match_their_facts);
     RUN(every_core_has_its_bar);
     RUN(accessories_show_their_charge);
+    RUN(drives_show_what_is_free);
     RUN(rows_say_who_uses_how_much);
     RUN(without_apps_it_says_why);
     RUN(a_missing_sensor_is_not_a_zero);

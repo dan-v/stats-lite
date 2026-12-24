@@ -46,7 +46,7 @@ static int ascending(const void *a, const void *b) { return *(const double *)a <
 static void sources(void) {
     static const char *const name[SRC_COUNT] = {
         [SRC_CPU] = "CPU", [SRC_CORES] = "cores", [SRC_GPU] = "GPU", [SRC_MEMORY] = "memory", [SRC_SWAP] = "swap", [SRC_NETWORK] = "network",
-        [SRC_DISK] = "disk", [SRC_DISK_SPACE] = "disk space", [SRC_WATTS] = "watts", [SRC_CPU_TEMP] = "CPU temperature",
+        [SRC_DISK] = "disk", [SRC_DISK_SPACE] = "disk space", [SRC_DRIVES] = "external drives", [SRC_WATTS] = "watts", [SRC_CPU_TEMP] = "CPU temperature",
         [SRC_GPU_TEMP] = "GPU temperature", [SRC_FANS] = "fans", [SRC_BATTERY] = "battery", [SRC_POWER_DETAIL] = "battery health and accessories",
     };
     snapshot_t s;

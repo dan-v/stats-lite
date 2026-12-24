@@ -8,6 +8,7 @@ Rewritten from the ground up, with a new panel and a settings window.
 
 - The panel has a page for each of CPU, GPU, memory, network, disk and power, with a graph over 5 minutes, an hour, a day or a week. Point at the graph to read a moment.
 - Apps are listed by network, disk and power too, not only by CPU, GPU and memory. Click one to quit it or to show it in Finder.
+- External drives and SD cards are on the disk page while they are connected, up to four of them, each with its free space.
 - A tile for power: what the whole Mac uses, in watts.
 - Settings in a window, where tiles can be dragged into any order. °C or °F.
 - A notification when macOS slows the Mac down because it is hot.

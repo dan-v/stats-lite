@@ -96,7 +96,7 @@ A C core without any UI, and a thin AppKit shell around it.
 - A week of minutes sits in a memory-mapped file in Application Support.
 
 ```
-src/core/   reading (sampler, power, ioreg, processes, gpuclients, netclients), engine, schedule,
+src/core/   reading (sampler, power, drives, ioreg, processes, gpuclients, netclients), engine, schedule,
             culprit, history, alerts, drawing (gfx, theme, strip, panel)
 src/app/    status item, panel window, settings
 tests/      a program per module, run under the address and undefined behavior sanitizers

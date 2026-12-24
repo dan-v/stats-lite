@@ -84,7 +84,7 @@ static void held_frames_are_complete(void) {
         if (rand() % 4 == 0 && g_state.apps) strlcpy(g_state.app[rand() % g_state.apps].name, rand() % 2 ? "Plain" : tall, APP_NAME);
         g_state.page = rand() % 6 ? v.page : -1;  // the engine may be late
         if (rand() % 2) s->cpu = (float)(rand() % 100) / 100, s->core[rand() % s->cores] = s->cpu, s->mem_app += 1u << 24, s->net_in *= 1.1;
-        if (rand() % 9 == 0) s->mem_pressure = 1 + rand() % 4, s->accessories = rand() % (MAX_ACCESSORIES + 1), s->has_battery ^= 1;
+        if (rand() % 9 == 0) s->mem_pressure = 1 + rand() % 4, s->accessories = rand() % (MAX_ACCESSORIES + 1), s->drives = rand() % (MAX_DRIVES + 3), s->has_battery ^= 1;
         if (rand() % 2) g_state.now += 1, g_state.unix_now += 1, history_add(H_CPU, g_state.now, g_state.unix_now, 1, s->cpu);
         int at = k % 3, was = (k + 2) % 3;
         region_t region[MAX_REGIONS];
@@ -263,6 +263,8 @@ static void extreme_machines(void) {
     *s = normal;
     s->accessories = MAX_ACCESSORIES;
     for (int i = 0; i < MAX_ACCESSORIES; i++) memset(s->accessory[i].name, 'W', sizeof s->accessory[i].name - 1);
+    for (int i = 0; i < MAX_DRIVES; i++) memset(s->drive[i].name, 'W', sizeof s->drive[i].name - 1), s->drive[i].total = 16000000000000, s->drive[i].free = 999000000000;
+    for (s->drives = 1; s->drives < MAX_DRIVES + 2; s->drives++) check_page((view_t){.page = M_DISK});
     s->fans = 1;
     memset(s->network, 'W', sizeof s->network - 1);
     g_state.apps = APP_ROWS;
