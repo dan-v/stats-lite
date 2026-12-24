@@ -953,6 +953,12 @@ static void nothing_old_stays_on_screen(void) {
     }
 }
 
+static void drop(char *text, const char *words) {
+    char *at = strstr(text, words);
+    CHECK(at != NULL);
+    if (at) memmove(at, at + strlen(words), strlen(at + strlen(words)) + 1);
+}
+
 static void spoken_as_written(void) {
     char label[64], value[MAX_SPOKEN];
     usual();
@@ -963,10 +969,11 @@ static void spoken_as_written(void) {
         for (int i = 0; i < g_regions; i++) {
             const region_t *r = &g_region[i];
             if (r->kind != R_TILE && r->kind != R_APP) continue;
-            char spoken[224], *comma;
+            char spoken[224];
             panel_describe(r, &v, &g_state, label, value);
             snprintf(spoken, sizeof spoken, "%s %s", label, value);
-            if ((comma = strstr(value[0] ? spoken + strlen(label) : spoken, ","))) memmove(comma, comma + 1, strlen(comma));  // between two values
+            if (r->kind == R_APP && page == M_NETWORK) drop(spoken, " in,"), drop(spoken, " out");  // on screen the titles say it
+            if (r->kind == R_APP && page == M_DISK) drop(spoken, " read,"), drop(spoken, " write");
             CHECK_STR(spoken, read_region(r));
         }
         panel_describe(region(R_CHART, 0), &v, &g_state, label, value);
@@ -974,6 +981,11 @@ static void spoken_as_written(void) {
         panel_describe(region(R_RANGE, RANGE_DAY), &v, &g_state, label, value);
         CHECK_STR(label, "24 hours");
     }
+    g_state.snapshot.mem_pressure = 2;
+    show(M_CPU);
+    CHECK_STR(read_region(region(R_TILE, M_MEMORY)), "Memory! 75%");
+    panel_describe(region(R_TILE, M_MEMORY), &(view_t){.page = M_CPU}, &g_state, label, value);
+    CHECK_STR(value, "75%, needs attention");
 }
 
 // ---- The menu bar ---------------------------------------------------------------------------

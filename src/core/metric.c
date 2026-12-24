@@ -98,6 +98,8 @@ attention_t metric_attention(metric_t m, const snapshot_t *s) {
     }
 }
 
+const char *metric_warning(metric_t m, const snapshot_t *s) { return metric_attention(m, s) ? ", needs attention" : ""; }
+
 int metric_has_graph(metric_t m) { return m != M_DISK && m != M_BATTERY; }
 
 int metric_series(metric_t m, series_t out[2]) {

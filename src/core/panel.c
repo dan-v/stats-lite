@@ -789,17 +789,18 @@ static void app_values(int page, const app_t *a, char first[FMT_CAP], char secon
 #define APPS_RIGHT (PAD + CONTENT - 6)
 #define APPS_COLUMN 66.0f
 
+static const char *const kColumn[PAGE_COUNT][2] = {
+    [M_CPU] = {"100% = one core"}, [M_GPU] = {"of the GPU"},     [M_MEMORY] = {"in memory"},
+    [M_NETWORK] = {"in", "out"},   [M_DISK] = {"read", "write"}, [M_POWER] = {"CPU power"},
+};
+
 static void draw_apps(draw_t *d, int unused) {  // all but the rows
-    static const char *const title[PAGE_COUNT][2] = {
-        [M_CPU] = {"100% = one core"}, [M_GPU] = {"of the GPU"}, [M_MEMORY] = {"in memory"},
-        [M_NETWORK] = {"in", "out"},   [M_DISK] = {"read", "write"}, [M_POWER] = {"CPU power"},
-    };
     const state_t *s = d->s;
     int page = d->v->page, two = two_values(d);
     float y = d->apps_top, right = APPS_RIGHT, column = APPS_COLUMN;
     text(d, F_CAPTION, PAD, y + 10, ALIGN_LEFT, 0, "Apps", d->t->ink2);
-    text(d, F_CAPTION, two ? right - column : right, y + 10, ALIGN_RIGHT, 0, title[page][0], d->t->ink3);
-    if (two) text(d, F_CAPTION, right, y + 10, ALIGN_RIGHT, 0, title[page][1], d->t->ink3);
+    text(d, F_CAPTION, two ? right - column : right, y + 10, ALIGN_RIGHT, 0, kColumn[page][0], d->t->ink3);
+    if (two) text(d, F_CAPTION, right, y + 10, ALIGN_RIGHT, 0, kColumn[page][1], d->t->ink3);
     y += APPS_HEAD;
     if (!d->apps)
         text(d, F_BODY, PAD + CONTENT / 2, y + fminf(44, ROW_H / 2 * (float)d->rows + 4), ALIGN_CENTER, 0, s->page == page && s->apps_ready ? "Nothing to see right now" : "Measuring", d->t->ink3);
@@ -888,7 +889,7 @@ const region_t *panel_hit(const region_t *r, int n, float x, float y) {
 }
 
 void panel_describe(const region_t *r, const view_t *v, const state_t *s, char label[64], char value[MAX_SPOKEN]) {
-    char second[FMT_CAP] = "";
+    char first[FMT_CAP], second[FMT_CAP];
     const app_t *app;
     label[0] = value[0] = 0;
     if (!v || v->page < 0) return;  // closed
@@ -896,6 +897,7 @@ void panel_describe(const region_t *r, const view_t *v, const state_t *s, char l
     case R_TILE:
         strlcpy(label, metric_name((metric_t)r->index), 64);
         metric_value((metric_t)r->index, &s->snapshot, &s->config, value);
+        strlcat(value, metric_warning((metric_t)r->index, &s->snapshot), MAX_SPOKEN);
         break;
     case R_RANGE: strlcpy(label, kRange[r->index].name, 64); break;
     case R_CHART:
@@ -905,8 +907,9 @@ void panel_describe(const region_t *r, const view_t *v, const state_t *s, char l
     case R_APP:
         if (!(app = panel_app(v, s, r->index))) break;
         strlcpy(label, app->name, 64);
-        app_values(v->page, app, value, second);
-        if (second[0]) strlcat(strcat(value, ", "), second, MAX_SPOKEN);
+        app_values(v->page, app, first, second);
+        if (second[0]) snprintf(value, MAX_SPOKEN, "%s %s, %s %s", first, kColumn[v->page][0], second, kColumn[v->page][1]);
+        else strlcpy(value, first, MAX_SPOKEN);
         break;
     case R_TEXT:
         if (r->index >= g_texts) break;

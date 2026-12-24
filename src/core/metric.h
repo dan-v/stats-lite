@@ -17,6 +17,7 @@ void metric_sentence(metric_t m, const snapshot_t *s, char *out, size_t cap);
 
 typedef enum { CALM, WARNING, CRITICAL } attention_t;
 attention_t metric_attention(metric_t m, const snapshot_t *s);
+const char *metric_warning(metric_t m, const snapshot_t *s);  // what VoiceOver says for the "!", or ""
 // The share that is free or can be freed, 1 if unknown. Of a larger disk a smaller part is enough,
 // so there it is the share of this many bytes.
 #define LARGE_DISK 500e9

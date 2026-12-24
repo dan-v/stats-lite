@@ -39,7 +39,7 @@ static NSString *spoken(void) {  // every tile, for VoiceOver
         char value[FMT_CAP], sentence[96];
         metric_value(m, &s->snapshot, &s->config, value);
         metric_sentence(m, &s->snapshot, sentence, sizeof sentence);
-        [parts addObject:[NSString stringWithFormat:@"%s %s, %s", metric_name(m), value, sentence]];
+        [parts addObject:[NSString stringWithFormat:@"%s %s, %s%s", metric_name(m), value, sentence, metric_warning(m, &s->snapshot)]];
     }
     engine_unlock();
     return [[parts componentsJoinedByString:@"; "] stringByReplacingOccurrencesOfString:@CH_DEGREE withString:@"°"];
