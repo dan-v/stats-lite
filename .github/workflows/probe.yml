@@ -13,27 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {system: xcode-27, script: clicks}
-          - {system: xcode-27, script: displays}
-          - {system: xcode-27, script: fixes}
-          - {system: xcode-27, script: twice}
-          - {system: xcode-27, script: update}
-          - {system: xcode-27, script: voice}
-          - {system: xcode-27, script: vokeys}
-          - {system: xcode-27, script: full}
-          - {system: xcode-27, script: hides}
-          - {system: xcode-27, script: late}
-          - {system: xcode-27, script: hour}
-          - {system: macos-26, script: clicks}
-          - {system: macos-26, script: displays}
-          - {system: macos-26, script: fixes}
-          - {system: macos-26, script: twice}
-          - {system: macos-26, script: update}
-          - {system: macos-26, script: voice}
-          - {system: macos-26, script: vokeys}
-          - {system: macos-15, script: clicks}
-          - {system: macos-15, script: displays}
-          - {system: macos-15, script: fixes}
+          - {system: xcode-27, script: bar}
+          - {system: xcode-27, script: unplug}
+          - {system: macos-26, script: unplug}
+          - {system: xcode-27, script: replace}
+          - {system: macos-26, script: replace}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 45
     steps:
