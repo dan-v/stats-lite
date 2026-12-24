@@ -28,7 +28,7 @@ if ! kill -0 "$pid" 2>/dev/null; then
     exit 1
 fi
 ps -o rss=,time= -p "$pid" | awk '{print "Running, " int($1 / 1024) " MB resident, " $2 " of CPU time"}'
-# macOS 26 drops connections of its own when its shortcuts service is not running, as in CI.
+# What macOS 26 itself drops, see the Makefile.
 if ! leaks --exclude='-[LNProcessInstanceRegistryClient makeXPCConnection]' "$pid" >"$work/leaks" 2>&1; then
     cat "$work/leaks"
     exit 1

@@ -62,10 +62,11 @@ tests: $(TESTS:%=$(TESTDIR)/%)
 threads:
 	$(MAKE) TESTDIR=build/threads SANITIZE=-fsanitize=thread build/threads/test_threads.ok build/threads/test_engine.ok
 
+# macOS 26 drops connections of its own when its shortcuts service is not running, as in CI.
 leaks: all build/bench
 	$(MAKE) TESTDIR=build/plain SANITIZE= tests
 	@for t in $(TESTS:%=build/plain/%) "build/bench engine 1"; do \
-	    MallocStackLogging=1 leaks --atExit -- $$t >build/leaks.txt 2>&1 && echo "no leaks  $$t" || { cat build/leaks.txt; echo "LEAKS     $$t"; exit 1; }; \
+	    MallocStackLogging=1 leaks --exclude='-[LNProcessInstanceRegistryClient makeXPCConnection]' --atExit -- $$t >build/leaks.txt 2>&1 && echo "no leaks  $$t" || { cat build/leaks.txt; echo "LEAKS     $$t"; exit 1; }; \
 	done
 	tests/smoke.sh $(APP)
 
