@@ -72,11 +72,11 @@ RAM, SSD and BAT get a "!" and a warning color when memory runs short, less than
 ## What it costs
 
 <!-- bench/rivals.py writes this -->
-On an M1 Pro, with CPU and memory as numbers, updated every 2 seconds, the app averages 0.57 million instructions a second, 0.26 mW and 14 MB.
+On an M1 Pro, with CPU and memory as numbers, updated every 2 seconds, the app averages 0.18 million instructions a second, 0.11 mW and 10 MB.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/rivals-dark.svg">
-  <img src="docs/rivals-light.svg" width="760" alt="Bars: instructions per second and memory of eight menu bar monitors, CPU and memory as numbers, every 2 seconds. Stats Lite needs 0.57 million instructions a second, the others 9 to 78 million.">
+  <img src="docs/rivals-light.svg" width="760" alt="Bars: instructions per second and memory of 8 menu bar monitors, CPU and memory as numbers, every 2 seconds. Stats Lite needs 0.18 million instructions a second, the others 9 to 83 million.">
 </picture>
 <!-- until here -->
 
