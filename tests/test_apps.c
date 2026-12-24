@@ -41,10 +41,11 @@ pid_t process_responsible(pid_t pid) { return g_responsible ? g_responsible : pi
 static gpu_client_t g_gpu[4];
 static net_client_t g_net[4];
 static int g_gpus, g_nets;
-int gpu_clients(double now, float use, gpu_client_t *out, int max) { (void)now, (void)use, (void)max; memcpy(out, g_gpu, sizeof g_gpu); return g_gpus; }
-void gpu_clients_close(void) {}
-int net_clients(double now, net_client_t *out, int max) { (void)now, (void)max; memcpy(out, g_net, sizeof g_net); return g_nets; }
-void net_clients_close(void) {}
+static int g_gpu_open, g_net_open;
+int gpu_clients(double now, float use, gpu_client_t *out, int max) { (void)now, (void)use, (void)max; g_gpu_open = 1; memcpy(out, g_gpu, sizeof g_gpu); return g_gpus; }
+void gpu_clients_close(void) { g_gpu_open = 0; }
+int net_clients(double now, net_client_t *out, int max) { (void)now, (void)max; g_net_open = 1; memcpy(out, g_net, sizeof g_net); return g_nets; }
+void net_clients_close(void) { g_net_open = 0; }
 
 // ----------------------------------------------------------------------------------------
 static double g_now;
@@ -513,6 +514,18 @@ static void only_the_answer_after_a_sleep_is_lost(void) {
     CHECK_NEAR(g_cores, 1, 1e-3);
 }
 
+static void only_the_open_page_is_followed(void) {  // both cost something for as long as they run
+    app_t app[3];
+    start();
+    add(10, "App", JOB_OWN);
+    apps_top(BY_GPU, g_now, 0, 0, app, 3);
+    CHECK(g_gpu_open && !g_net_open);
+    apps_top(BY_NETWORK, g_now + 2, 0, 0, app, 3);
+    CHECK(!g_gpu_open && g_net_open);
+    apps_top(BY_CPU, g_now + 4, 0, 0, app, 3);
+    CHECK(!g_gpu_open && !g_net_open);
+}
+
 static void nothing_is_left_after_closing(void) {
     CHECK(apps_bytes() > 0);
     apps_close();
@@ -600,6 +613,7 @@ int main(void) {
     RUN(an_old_job_only_takes_stock_in_a_look);
     RUN(disk_rates_end_after_opening_the_page);
     RUN(only_the_answer_after_a_sleep_is_lost);
+    RUN(only_the_open_page_is_followed);
     RUN(nothing_is_left_after_closing);
     return report();
 }

@@ -140,6 +140,24 @@ static void bars_belong_to_fixed_times(void) {
     sheet_free(&s);
 }
 
+static void nothing_of_the_old_tiles_is_left(void) {
+    sheet_t a = {0}, b = {0};
+    strip_layout_t before = layout("cpu:both,network:both"), after = layout("network:both,cpu:both");
+    CHECK(before.width == after.width);
+    strip_reset(&b, &after, 2);
+    draw(&b, &after, DEMO_NOW);
+    config_parse_tiles(&g_config, "cpu:both,network:both");
+    strip_reset(&a, &before, 2);
+    for (int i = 0; i < 2; i++) g_mac.cpu += 0.1f, draw(&a, &before, DEMO_NOW);  // both frames
+    g_mac.cpu -= 0.2f;
+    after = layout("network:both,cpu:both");
+    CHECK(!strip_reset(&a, &after, 2));
+    draw(&a, &after, DEMO_NOW);
+    CHECK(picture(&a) == picture(&b));
+    sheet_free(&a);
+    sheet_free(&b);
+}
+
 // Each frame is only brought up to date where it differs, so drawing many updates must end
 // at the same picture as drawing the last one from scratch.
 static void updates_add_up_to_the_whole_picture(void) {
@@ -189,6 +207,11 @@ static void an_icon_when_there_are_no_tiles(void) {
     CHECK(picture(&s) != empty);
     CHECK(!draw(&s, &l, DEMO_NOW));
     CHECK(strip_draw(&s, &l, &g_config, &g_mac, DEMO_NOW, 0));  // light now
+    CHECK(strip_draw(&s, &l, &g_config, &g_mac, DEMO_NOW, 1));
+    uint64_t again = picture(&s);
+    strip_reset(&s, &l, 2);
+    draw(&s, &l, DEMO_NOW);
+    CHECK(picture(&s) == again);  // and nothing of the dark one below it
     sheet_free(&s);
 }
 
@@ -200,6 +223,7 @@ int main(void) {
     RUN(equal_layouts_have_equal_bytes);
     RUN(missing_hardware_has_no_tile);
     RUN(only_changes_are_drawn);
+    RUN(nothing_of_the_old_tiles_is_left);
     RUN(updates_add_up_to_the_whole_picture);
     RUN(what_nobody_can_see_is_not_drawn);
     RUN(bars_belong_to_fixed_times);

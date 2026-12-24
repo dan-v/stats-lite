@@ -75,6 +75,16 @@ static void open_and_draw(int times, config_t *c) {  // what the main thread doe
     }
 }
 
+static int turns_to(int page) {  // within ten seconds, however slow this Mac is
+    int found = 0;
+    for (int i = 0; i < 10000 && !found; i++) {
+        found = engine_lock()->page == page;
+        engine_unlock();
+        usleep(1000);
+    }
+    return found;
+}
+
 static void everybody_at_once(void) {
     config_t c;
     config_default(&c);
@@ -102,6 +112,11 @@ static void everybody_at_once(void) {
     pthread_join(other, NULL);
     CHECK(g_updates > 100);
     CHECK(g_rows > 0);
+
+    engine_watch(0, -1);  // once a minute from here, unless it is woken
+    CHECK(turns_to(-1));
+    engine_watch(1, M_DISK);
+    CHECK(turns_to(M_DISK));
     engine_close();  // as on quitting: the engine's thread still runs
     engine_watch(1, M_CPU);
     usleep(50000);

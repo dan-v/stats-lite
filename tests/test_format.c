@@ -42,6 +42,7 @@ static void sizes(void) {
     IS(fmt_memory(s, 0), "0 KB");
     IS(fmt_memory(s, 14.2 * 1073741824), "14.2 GB");
     IS(fmt_memory(s, 335.0 * 1048576), "335 MB");
+    IS(fmt_memory(s, 9.7 * 1048576), "10 MB");  // tenths only from gigabytes on
     IS(fmt_memory(s, 1023.9 * 1048576), "1.0 GB");
     IS(fmt_memory(s, 512.0 * 1073741824), "512 GB");
 }
@@ -49,6 +50,7 @@ static void sizes(void) {
 static void power_and_temperature(void) {
     IS(fmt_watts(s, 0), "0.0 W");
     IS(fmt_watts(s, 0.085f), "85 mW");
+    IS(fmt_watts(s, 0.5f), "500 mW");
     IS(fmt_watts(s, 0.9999f), "1.0 W");
     IS(fmt_watts(s, 14.23f), "14.2 W");
     IS(fmt_watts(s, 99.96f), "100 W");
@@ -61,7 +63,17 @@ static void durations(void) {
     IS(fmt_duration(s, -5), "0m");
     IS(fmt_duration(s, 59), "0m");
     IS(fmt_duration(s, 4 * 3600 + 12 * 60), "4h 12m");
+    IS(fmt_duration(s, 86400), "1d 0h");
     IS(fmt_duration(s, 3 * 86400 + 4 * 3600 + 59), "3d 4h");
+}
+
+static void names_are_cut_between_characters(void) {
+    static const char *const cut[] = {"", "C", "Ca", "Caf", "Caf", "Caf\u00e9", "Caf\u00e9"};
+    char out[8];
+    for (size_t cap = 1; cap <= 7; cap++) {
+        fmt_name(out, cap, "Caf\u00e9, and what follows", 5);
+        CHECK_STR(out, cut[cap - 1]);
+    }
 }
 
 int main(void) {
@@ -70,5 +82,6 @@ int main(void) {
     RUN(sizes);
     RUN(power_and_temperature);
     RUN(durations);
+    RUN(names_are_cut_between_characters);
     return report();
 }

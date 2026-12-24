@@ -50,6 +50,8 @@ static void sentences(void) {
 #define SAYS(m, want) (metric_sentence(m, &s, text, sizeof text), CHECK_STR(text, want))
     SAYS(M_CPU, "5.5 of 14 cores busy");
     SAYS(M_BATTERY, "5h 12m left");
+    SAYS(M_NETWORK, "1.2 MB/s in, 84 KB/s out");
+    SAYS(M_DISK, "219 GB of 995 GB free");
     s.charging = s.plugged_in = 1;
     SAYS(M_BATTERY, "Full in 5h 12m");
     s.battery_minutes = -1;
@@ -71,8 +73,20 @@ static void what_deserves_attention(void) {
     CHECK(metric_attention(M_MEMORY, &s) == CRITICAL);
     s.battery = 0.15f;
     CHECK(metric_attention(M_BATTERY, &s) == WARNING);
+    s.battery = 0.2f;  // as in "Battery at 20%"
+    CHECK(metric_attention(M_BATTERY, &s) == WARNING);
+    s.battery = 0.21f;
+    CHECK(metric_attention(M_BATTERY, &s) == CALM);
+    s.battery = 0.1f;
+    CHECK(metric_attention(M_BATTERY, &s) == CRITICAL);
     s.plugged_in = 1;
     CHECK(metric_attention(M_BATTERY, &s) == CALM);
+    s.disk_purgeable = 0;
+    s.disk_free = s.disk_total * 11 / 100;
+    CHECK(metric_attention(M_DISK, &s) == CALM);
+    s.disk_free = s.disk_total * 9 / 100;
+    CHECK(metric_attention(M_DISK, &s) == WARNING);
+    demo_snapshot(&s);
     s.disk_free = s.disk_total / 50;
     CHECK(metric_attention(M_DISK, &s) == WARNING);  // what can be purged counts as free
     s.disk_purgeable = 0;
@@ -93,6 +107,9 @@ static void scales_are_round_and_large_enough(void) {
 static void bars_have_a_fixed_scale(void) {
     CHECK(metric_share(M_CPU, 0.4f) == 0.4f && metric_share(M_GPU, 1) == 1 && metric_share(M_MEMORY, 0) == 0);
     CHECK(fabsf(metric_share(M_TEMPERATURE, 70) - 0.5f) < 0.001f);
+    CHECK_NEAR(metric_share(M_NETWORK, 1e6f), 0.5, 0.001);  // 1 KB/s, 1 MB/s, 1 GB/s
+    CHECK_NEAR(metric_share(M_NETWORK, 1e9f), 1, 0.001);
+    CHECK_NEAR(metric_share(M_POWER, 20), 0.4, 0.001);
     static const struct { metric_t m; float least, most; } open_ended[] = {{M_NETWORK, 1e3f, 5e8f}, {M_POWER, 2, 500}};
     for (int i = 0; i < 2; i++) {
         metric_t m = open_ended[i].m;

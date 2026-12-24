@@ -4,13 +4,15 @@
 #include "history.h"
 #include "test.h"
 
+#include <stdlib.h>
 #include <sys/param.h>
+#include <unistd.h>
 
 static snapshot_t g_mac;          // what the next readings find
 static int g_reads[SRC_COUNT];
 static unsigned g_news, g_silent;  // what macOS announces; what returns nothing
 static const char *g_busiest = "";
-static int g_app_calls, g_closed;
+static int g_app_calls, g_closed, g_nobody;  // g_nobody: uses what the page is about
 static float g_app_busy;
 
 void sampler_init(snapshot_t *s) { *s = g_mac; }
@@ -27,7 +29,7 @@ int apps_top(usage_t by, double now, float busy, float gpu, app_t *out, int max)
     (void)now, (void)gpu, (void)max;
     g_app_busy = busy;
     out[0] = (app_t){.name = "App", .value = (float)by};
-    return ++g_app_calls % 2 == 0;  // finds nobody the first time, like the real one
+    return ++g_app_calls % 2 == 0 && !g_nobody;  // finds nobody the first time, like the real one
 }
 int apps_busiest(double now, float busy, char *name, size_t cap, float *cores) {
     (void)now;
@@ -96,6 +98,26 @@ static void hidden_means_once_a_minute(void) {
     CHECK(g_reads[SRC_CPU] >= 9 && g_reads[SRC_CPU] <= 11);
 }
 
+static void low_power_mode_slows_the_beat(void) {
+    reset(0);
+    engine_conditions(1, 0);
+    run(1);
+    int before = g_reads[SRC_CPU];
+    run(60);
+    CHECK_NEAR(g_reads[SRC_CPU] - before, 12, 1);
+    engine_conditions(0, 0);
+}
+
+static void everybody_sees_the_latest(void) {
+    reset(0);
+    g_mac.cpu = 0.33f;
+    run(3);
+    const state_t *s = engine_lock();
+    CHECK(s->snapshot.cpu == 0.33f && s->unix_now == UNIX + s->now);
+    engine_unlock();
+    g_mac.cpu = 0.02f;
+}
+
 static void a_page_brings_its_own_sources(void) {
     static const struct { int page; source_t source; } c[] = {
         {M_CPU, SRC_CORES}, {M_GPU, SRC_GPU_TEMP}, {M_MEMORY, SRC_SWAP}, {M_DISK, SRC_PURGEABLE}, {M_POWER, SRC_FANS}, {M_POWER, SRC_POWER_DETAIL},
@@ -109,7 +131,7 @@ static void a_page_brings_its_own_sources(void) {
     for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
         engine_plan(&config, 1, c[i].page, 0, open);
         CHECK(!closed[c[i].source] && !hidden[c[i].source] && open[c[i].source]);
-        CHECK(open[SRC_CPU] == 1 && open[SRC_NETWORK] == 1);
+        CHECK(open[SRC_CPU] == 1 && open[SRC_GPU] == 1 && open[SRC_MEMORY] == 1 && open[SRC_NETWORK] == 1 && open[SRC_DISK] == 1);
     }
     engine_plan(&config, 1, -1, 1, open);  // Low Power Mode
     CHECK(closed[SRC_CPU] == 2 && open[SRC_CPU] == 5);
@@ -122,6 +144,9 @@ static void a_page_brings_its_own_sources(void) {
     CHECK(open[SRC_CPU_TEMP] == 6);  // with the others, not between them
     engine_plan(&config, 1, -1, 1, open);
     CHECK(open[SRC_CPU_TEMP] == 5);
+    config_parse_tiles(&config, "disk:both,battery:both");
+    engine_plan(&config, 1, -1, 0, open);
+    CHECK(open[SRC_DISK_SPACE] == 60 && !open[SRC_BATTERY]);  // slow, and announced by macOS
 }
 
 static void the_panel_gets_its_apps_quickly(void) {
@@ -148,6 +173,22 @@ static void the_panel_gets_its_apps_quickly(void) {
     engine_watch(1, -1);
     run(3);
     CHECK(g_closed > 0);
+}
+
+static void nobody_is_an_answer_too(void) {
+    reset(0);
+    g_nobody = 1;
+    engine_watch(1, M_NETWORK);
+    engine_step(g_now, UNIX + g_now);
+    CHECK(!engine_lock()->apps_ready);  // still measuring
+    engine_unlock();
+    run(1);
+    const state_t *s = engine_lock();
+    CHECK(s->apps_ready && !s->apps);
+    engine_unlock();
+    g_nobody = 0;
+    engine_watch(1, -1);
+    run(1);
 }
 
 // The CPU is read more often than the apps are ranked, whose rates cover the time in between.
@@ -418,6 +459,13 @@ static void every_alert_has_words(void) {
         alert_text((alert_t)i, &g_mac, "", 0, title, text);
         CHECK(title[0] && text[0]);
     }
+    char title[64], text[128];
+    snapshot_t s = {.battery = 0.2f, .battery_minutes = 45, .disk_free = 5000000000, .disk_purgeable = 1000000000};
+    alert_text(A_BATTERY, &s, "", 0, title, text);
+    CHECK_STR(title, "Battery at 20%");
+    CHECK_STR(text, "About 45m left.");
+    alert_text(A_DISK, &s, "", 0, title, text);
+    CHECK_STR(text, "6.0 GB left.");
 }
 
 // ---- What must not happen ----------------------------------------------------------------
@@ -500,6 +548,23 @@ static void a_new_network_does_not_count_twice(void) {
     run(1);
 }
 
+static void closing_writes_the_history(void) {
+    char path[] = "/tmp/statslite-engine-XXXXXX";
+    float avg[1], peak[1];
+    close(mkstemp(path));
+    config_t c;
+    config_default(&c);
+    engine_init(&c, path, (engine_events_t){updated, alert});
+    g_now = ceil(g_now / 60) * 60;
+    run(20);
+    engine_close();
+    history_open(path);
+    history_minutes(H_CPU, UNIX + g_now, 1, avg, peak, 1);
+    CHECK_NEAR(avg[0], g_mac.cpu, 1e-3);  // of the minute it ended in
+    history_close();
+    unlink(path);
+}
+
 int main(void) {
     g_mac = (snapshot_t){.cores = 10, .cpu = 0.02f, .has_gpu = 1, .mem_total = 100, .mem_used = 50, .mem_pressure = 1, .disk_total = 100, .disk_free = 50,
                          .has_battery = 1, .battery = 0.8f, .plugged_in = 1, .battery_minutes = -1};
@@ -509,8 +574,11 @@ int main(void) {
     engine_init(&c, NULL, (engine_events_t){updated, alert});
     RUN(reads_only_what_is_shown);
     RUN(hidden_means_once_a_minute);
+    RUN(low_power_mode_slows_the_beat);
+    RUN(everybody_sees_the_latest);
     RUN(a_page_brings_its_own_sources);
     RUN(the_panel_gets_its_apps_quickly);
+    RUN(nobody_is_an_answer_too);
     RUN(news_is_read_at_once);
     RUN(a_busy_minute_is_attributed);
     RUN(the_alert_knows_who_after_a_steady_hour);
@@ -531,6 +599,6 @@ int main(void) {
     RUN(the_ranking_is_given_the_average_load);
     RUN(traffic_after_a_sleep_counts_in_full);
     RUN(a_new_network_does_not_count_twice);
-    engine_close();
+    RUN(closing_writes_the_history);
     return report();
 }

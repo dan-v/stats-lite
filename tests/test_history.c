@@ -52,6 +52,14 @@ static void a_pause_is_a_gap(void) {
     CHECK(isnan(out[0]) && !isnan(out[9]));
 }
 
+static void between_two_seconds_is_a_slope(void) {
+    float out[8];
+    history_open(NULL);
+    for (int t = 0; t < 10; t++) history_add(H_CPU, NOW + t, UNIX + t, 1, (float)t);
+    history_live(H_CPU, NOW + 9, 0.5, out, 8);
+    for (int i = 0; i < 8; i++) CHECK_NEAR(out[i], 8.75 - 0.5 * (7 - i), 1e-3);
+}
+
 static void minutes_have_average_and_peak(void) {
     float avg[3], peak[3];
     history_open(NULL);
@@ -64,6 +72,31 @@ static void minutes_have_average_and_peak(void) {
     CHECK_NEAR(peak[1], 3e6, 5e3);
     CHECK_NEAR(avg[2], 5e6, 1);  // still in progress
     CHECK_NEAR(history_total(H_NET_IN, UNIX, UNIX + 69), 120e6 + 50e6, 5e5);
+}
+
+static void totals_follow_the_span_asked_for(void) {  // and are not those of the call before
+    history_open(NULL);
+    for (int m = 0; m < 5; m++) add_seconds(H_NET_IN, 60 * m, 60 * m + 60, (float)(1 << m) * 1e6f);
+    for (int again = 0; again < 2; again++)
+        for (int from = 0; from < 5; from++)
+            for (int to = from; to < 5; to++) CHECK_NEAR(history_total(H_NET_IN, UNIX + 60 * from, UNIX + 60 * to), 60e6 * ((2 << to) - (1 << from)), 5e5);
+}
+
+// Columns that are kept and brought up to date end up like fresh ones.
+static void kept_columns_are_as_good_as_new(void) {
+    static const struct { int minutes, n; } c[] = {{5, 40}, {60, 60}, {60, 25}, {600, 25}, {30, 100}};
+    static float avg[100], peak[100], kept[5][2][100];
+    history_stamp_t stamp[5] = {0};
+    history_open(NULL);
+    for (int t = 0; t < 1500; t++) {
+        history_add(H_CPU, NOW + t, UNIX + t, 1, (float)(t * 7 % 100) / 100);
+        if (t % 13) continue;
+        for (int i = 0; i < 5; i++) {
+            history_minutes_again(H_CPU, UNIX + t, c[i].minutes, kept[i][0], kept[i][1], c[i].n, &stamp[i]);
+            history_minutes(H_CPU, UNIX + t, c[i].minutes, avg, peak, c[i].n);
+            CHECK(!memcmp(kept[i][0], avg, (size_t)c[i].n * sizeof(float)) && !memcmp(kept[i][1], peak, (size_t)c[i].n * sizeof(float)));
+        }
+    }
 }
 
 static void columns_never_read_outside(void) {
@@ -405,7 +438,10 @@ int main(void) {
     RUN(live_values_line_up);
     RUN(a_slow_reading_fills_its_span);
     RUN(a_pause_is_a_gap);
+    RUN(between_two_seconds_is_a_slope);
     RUN(minutes_have_average_and_peak);
+    RUN(totals_follow_the_span_asked_for);
+    RUN(kept_columns_are_as_good_as_new);
     RUN(columns_never_read_outside);
     RUN(a_restart_keeps_the_past);
     RUN(a_second_copy_gets_memory_only);

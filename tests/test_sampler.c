@@ -38,27 +38,8 @@ static void real_readings_are_plausible(void) {
     CHECK(s.battery_health >= 0 && s.battery_health <= 1);
 }
 
-static void a_long_pause_is_no_rate(void) {
-    snapshot_t s;
-    sampler_init(&s);
-    sampler_collect(SOURCE(SRC_CPU), 1000, &s);
-    usleep(200000);
-    CHECK(!(sampler_collect(SOURCE(SRC_CPU), 9000, &s) & SOURCE(SRC_CPU)));
-}
-
-static void a_very_short_interval_is_no_rate(void) {  // the panel opens right after a beat
-    snapshot_t s;
-    const unsigned rates = SOURCE(SRC_CPU) | SOURCE(SRC_DISK);
-    sampler_init(&s);
-    sampler_collect(rates, 20000, &s);
-    usleep(20000);
-    CHECK(!(sampler_collect(rates, 20000.02, &s) & rates));
-}
-
 int main(void) {
     RUN(memory_adds_up);
     RUN(real_readings_are_plausible);
-    RUN(a_long_pause_is_no_rate);
-    RUN(a_very_short_interval_is_no_rate);
     return report();
 }

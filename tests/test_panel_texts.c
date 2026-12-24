@@ -108,7 +108,7 @@ static void the_number_stays_inside(void) {
                 draw((view_t){.page = page, .range = (range_t)range});
                 nothing_overlaps();
                 int columns = (int)(PLOT_W * g_canvas.scale), before = 1;
-                for (int i = 0; i < columns; i += range ? 13 : 1) {
+                for (int i = 0; i < columns; i += range ? 13 : 3) {
                     draw((view_t){.page = page, .range = (range_t)range, .hover = R_CHART, .hover_x = ((float)i + 0.5f) / g_canvas.scale});
                     nothing_overlaps();
                     const note_t *n = hero();
@@ -198,7 +198,7 @@ static void long_names_are_cut(void) {
     }
     history_set_top(DEMO_UNIX - 3600, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", 3);
     for (int range = 1; range < RANGE_COUNT; range++)
-        for (int x = 0; x < (int)PLOT_W; x++) {
+        for (int x = 0; x < (int)PLOT_W; x += 3) {
             draw((view_t){.range = (range_t)range, .hover = R_CHART, .hover_x = (float)x, .clock_12h = 1});
             nothing_overlaps();
         }

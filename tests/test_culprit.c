@@ -181,6 +181,7 @@ static void nobody_found_names_nothing(void) {
     char name[APP_NAME];
     float cores;
     CHECK(culprit_reading(&c, 100, UNIX, 60, 1, 10));
+    CHECK_NEAR(culprit_busy(&c, 100), 10 * (1 - exp(-2)), 1e-3);  // smoothed, in cores
     CHECK(culprit_reading(&c, 101, UNIX + 1, 1, 1, 10) && !c.asking);  // until it has been answered
     CHECK(answer(&c, 101, "Somebody", 9, name, &cores) == 0);         // the first look only takes stock
     CHECK(c.asking);

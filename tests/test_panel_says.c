@@ -982,11 +982,20 @@ static void the_menu_bar_says_the_same(void) {
     CHECK_STR(tile(2), "CPU 39%");
 }
 
+static int capsules(int i) {  // boxes as large as the tile
+    const screen_t *k = screen_of(&(canvas_t){.px = frame(&g_sheet, g_sheet.front).px});
+    const tile_t *t = &g_layout.tile[i];
+    int n = 0;
+    for (int j = 0; j < k->n; j++) n += k->mark[j].what == BOX && fabsf(k->mark[j].x0 - t->x) < 0.1f && fabsf(k->mark[j].x1 - t->x - t->w) < 0.1f && k->mark[j].y1 - k->mark[j].y0 >= STRIP_HEIGHT;
+    return n;
+}
+
 static void the_menu_bar_draws_the_same(void) {
     const theme_t *t = theme(0);
     usual();
     past(RANGE_LIVE);
     menu_bar("cpu:both,network:both,disk:both,battery:graph,temperature:graph");
+    for (int i = 0; i < 5; i++) CHECK(capsules(i) == 1);
     CHECK_NEAR(bar(0, 0, 22, 0, t->metric[M_CPU]), 0.6, 0.04);
     CHECK_NEAR(bar(0, 0, 22, 7, t->metric[M_CPU]), 0.2, 0.04);  // three minutes ago
     CHECK_NEAR(bar(1, 0, 11, 0, t->metric[M_NETWORK]), log10(3e6 / 1e3) / 6, 0.07);  // out above in, like the numbers
