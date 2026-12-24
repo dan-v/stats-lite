@@ -4,7 +4,7 @@ A menu bar system monitor for Apple silicon Macs that costs next to nothing to r
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/menubar-dark.png">
-  <img src="docs/menubar-light.png" width="245" alt="Menu bar tiles: CPU, GPU, memory and disk as capsules with a number and bars, a row of numbers only, and capsules for network, power, temperature and battery">
+  <img src="docs/menubar-light.png" width="235" alt="Menu bar tiles: CPU, GPU, memory and disk as capsules with a number and bars, a row of numbers only, and capsules for network, power, temperature and battery">
 </picture>
 
 <picture>
@@ -53,7 +53,7 @@ open "/Applications/Stats Lite.app"
 |---|---|---|
 | CPU, GPU | how busy, 100% is all cores | 8 bars |
 | RAM | share of the memory in use | 8 bars |
-| ↓ ↑ | network, bytes a second in and out: 84K, 1.2M | 8 bars each for out and in, from 1 KB/s to 1 GB/s |
+| NET ↓ ↑ | network, bytes a second in the faster direction: 84K, 1.2M. As a number only: both | 8 bars, the faster direction, from 1 KB/s to 1 GB/s |
 | SSD | share of the startup disk in use | 1 bar: now |
 | PWR | watts the whole Mac uses | 8 bars, from 2 to 630 W |
 | TMP | average temperature of the CPU cores | 8 bars, from 30 to 110 °C |

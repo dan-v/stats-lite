@@ -15,7 +15,8 @@
 //   ╰──────────────╯
 //
 // What hardly changes has a single bar: how full it is now. Without the number the label
-// stands above the bars, and a tile that is only a number has no capsule.
+// stands above the bars, and a tile that is only a number has no capsule. The network tile
+// shows the faster direction, with its arrow; only as a number it has room for both.
 #define BARS 8
 #define SECONDS_PER_BAR 24
 #define BAR 2.0f
@@ -35,11 +36,11 @@ static float bar_width(metric_t m, style_t style) { return !metric_has_graph(m) 
 
 static float bars_width(metric_t m, style_t style) { return metric_has_graph(m) ? BARS * (bar_width(m, style) + BAR_GAP) - BAR_GAP : ONE_BAR; }
 
-static float text_width(metric_t m, style_t style) { return style == STYLE_GRAPH ? 18 : m == M_NETWORK ? 35 : 25; }
+static float text_width(style_t style) { return style == STYLE_GRAPH ? 18 : 25; }
 
 static float tile_width(metric_t m, style_t style) {
     if (style == STYLE_NUMBER) return m == M_NETWORK ? 38 : 30;
-    float text = stacked(m, style) ? 0 : text_width(m, style) + TEXT_GAP;
+    float text = stacked(m, style) ? 0 : text_width(style) + TEXT_GAP;
     return PAD_LEFT + text + bars_width(m, style) + PAD_RIGHT;
 }
 
@@ -67,14 +68,15 @@ int strip_hit(const strip_layout_t *l, float x) {
 
 // ---- Tiles ---------------------------------------------------------------------------
 typedef struct {
-    char label[8], value[FMT_CAP], second[FMT_CAP];
+    char label[8], value[FMT_CAP], out[FMT_CAP];  // out: only for the number of the network
+    char arrow[2];                                // the direction that value has
     color_t ink, ink2;
 } header_t;
 
 typedef struct {
     color_t ground, track, fill;
-    uint8_t rows, bars;
-    int8_t level[2][BARS];  // in pixels, < 0: nothing is known
+    int bars;
+    int8_t level[BARS];  // in pixels, < 0: nothing is known
 } picture_t;
 
 typedef struct { header_t header; picture_t picture; } face_t;
@@ -99,17 +101,17 @@ static void draw_text(const canvas_t *c, const tile_t *t, const header_t *h, col
         gfx_clear(c, t->x, 0, t->w, STRIP_HEIGHT);
     } else {
         left += PAD_LEFT;
-        right = above ? right - PAD_RIGHT : left + text_width(t->metric, t->style);
+        right = above ? right - PAD_RIGHT : left + text_width(t->style);
         gfx_set(c, left, 0, right - left + (above ? 0 : TEXT_GAP), above ? LABEL_TOP : STRIP_HEIGHT, ground);
     }
-    if (t->metric == M_NETWORK && !above) {  // up above down, like the arrows
+    if (t->metric == M_NETWORK && t->style == STYLE_NUMBER) {  // up above down, like the arrows
         gfx_number(c, F_TILE_RATE, left, 9.5f, ALIGN_LEFT, CH_UP, h->ink2);
-        gfx_number(c, F_TILE_RATE, right, 9.5f, ALIGN_RIGHT, h->second, h->ink);
+        gfx_number(c, F_TILE_RATE, right, 9.5f, ALIGN_RIGHT, h->out, h->ink);
         gfx_number(c, F_TILE_RATE, left, 19.5f, ALIGN_LEFT, CH_DOWN, h->ink2);
         gfx_number(c, F_TILE_RATE, right, 19.5f, ALIGN_RIGHT, h->value, h->ink);
-    } else if (t->metric == M_NETWORK) {
-        char text[1 + FMT_CAP] = CH_DOWN;
-        gfx_number(c, F_TILE_RATE, middle, 8.5f, ALIGN_CENTER, strcat(text, h->value), h->ink);
+    } else if (t->metric == M_NETWORK && above) {
+        char text[sizeof h->arrow + FMT_CAP];
+        gfx_number(c, F_TILE_RATE, middle, 8.5f, ALIGN_CENTER, strcat(strcpy(text, h->arrow), h->value), h->ink);
     } else if (t->style == STYLE_NUMBER) {
         gfx_text(c, F_TILE_LABEL, middle, 8, ALIGN_CENTER, t->w, h->label, h->ink2);
         gfx_number(c, F_TILE_NUMBER, middle, 19, ALIGN_CENTER, h->value, h->ink);
@@ -117,21 +119,16 @@ static void draw_text(const canvas_t *c, const tile_t *t, const header_t *h, col
         gfx_text(c, F_TILE_LABEL, left, above ? 8 : 14, ALIGN_LEFT, 0, h->label, h->ink2);
     } else {
         gfx_text(c, F_TILE_LABEL, left, 8.5f, ALIGN_LEFT, 0, h->label, h->ink2);
-        gfx_number(c, F_TILE_VALUE, left, 18.5f, ALIGN_LEFT, h->value, h->ink);
+        if (h->arrow[0]) gfx_number(c, F_TILE_LABEL, right, 8.5f, ALIGN_RIGHT, h->arrow, h->ink2);
+        gfx_number(c, h->arrow[0] ? F_TILE_RATE : F_TILE_VALUE, left, 18.5f, ALIGN_LEFT, h->value, h->ink);
     }
 }
 
-// Where the bars of a row stand. Two rows are as high as the two numbers beside them.
-static void row_of_bars(const tile_t *t, int rows, int row, float *y, float *h) {
-    float top = stacked(t->metric, t->style) ? LABEL_TOP : INSET;
-    *h = (STRIP_HEIGHT - INSET - top - (float)(rows - 1) * 2) / (float)rows;
-    *y = top + (float)row * (*h + 2);
-}
+static float bars_top(const tile_t *t) { return stacked(t->metric, t->style) ? LABEL_TOP : INSET; }
 
-static void draw_bar(const canvas_t *c, const tile_t *t, const picture_t *p, int row, int i) {
-    float w = bar_width(t->metric, t->style), x = t->x + t->w - PAD_RIGHT - bars_width(t->metric, t->style) + (float)i * (w + BAR_GAP), y, h;
-    row_of_bars(t, p->rows, row, &y, &h);
-    float filled = fmaxf((float)p->level[row][i], 0) / c->scale;
+static void draw_bar(const canvas_t *c, const tile_t *t, const picture_t *p, int i) {
+    float w = bar_width(t->metric, t->style), x = t->x + t->w - PAD_RIGHT - bars_width(t->metric, t->style) + (float)i * (w + BAR_GAP);
+    float y = bars_top(t), h = STRIP_HEIGHT - INSET - y, filled = fmaxf((float)p->level[i], 0) / c->scale;
     gfx_set(c, x, y, w, h - filled, p->track);
     gfx_set(c, x, y + h - filled, w, filled, p->fill);
 }
@@ -144,13 +141,12 @@ static void draw_tile(const canvas_t *c, const tile_t *t, const face_t *f, const
         gfx_round(c, t->x, 0, t->w, STRIP_HEIGHT, RADIUS, p->ground);
     }
     if (ground || memcmp(&f->header, &old->header, sizeof(header_t))) draw_text(c, t, &f->header, p->ground);
-    for (int row = 0; row < p->rows; row++)
-        for (int i = 0; i < p->bars; i++)
-            if (colors || p->level[row][i] != q->level[row][i]) draw_bar(c, t, p, row, i);
+    for (int i = 0; i < p->bars; i++)
+        if (colors || p->level[i] != q->level[i]) draw_bar(c, t, p, i);
 }
 
 // The highest reading of every bar. Bars begin at fixed times, so only the last one grows, and
-// they move on together when the next one begins.
+// they move on together when the next one begins. Adds to what is in `out`: NaN, or a higher reading.
 static void highest(series_t s, double now, float *out) {
     float v[BARS * SECONDS_PER_BAR];
     int64_t end = llround(now);
@@ -159,7 +155,7 @@ static void highest(series_t s, double now, float *out) {
     for (int bar = 0; bar < BARS; bar++) {
         float high = -1;  // nothing is known
         for (int i = bar * SECONDS_PER_BAR; i < MIN(n, (bar + 1) * SECONDS_PER_BAR); i++) high = v[i] > high ? v[i] : high;
-        out[bar] = high < 0 ? NAN : high;
+        if (high >= 0) out[bar] = fmaxf(out[bar], high);  // a number wins over NaN
     }
 }
 
@@ -183,24 +179,28 @@ static void describe(const tile_t *t, float scale, const config_t *c, const snap
     metric_value(t->metric, s, c, h->value);
     size_t unit = strcspn(h->value, "%W");
     if (unit >= 3) h->value[unit] = 0;  // "100%": no room, and no doubt
-    if (t->metric == M_NETWORK) fmt_rate_short(h->second, s->net_out);
+    if (t->metric == M_NETWORK && t->style == STYLE_NUMBER) {
+        fmt_rate_short(h->out, s->net_out);
+    } else if (t->metric == M_NETWORK) {
+        strlcpy(h->arrow, s->net_out > s->net_in ? CH_UP : CH_DOWN, sizeof h->arrow);
+        fmt_rate_short(h->value, fmax(s->net_in, s->net_out));
+    }
     if (t->style == STYLE_NUMBER) return;
 
     p->fill = attention ? k->attention[attention] : c->monochrome ? k->ink : k->metric[t->metric];
     p->ground = mix(p->fill, k->shade, 0.3f, 0.5f);
     p->track = mix(p->fill, k->shade, 0.45f, 0.7f);
-    p->rows = t->metric == M_NETWORK && t->style == STYLE_BOTH ? 2 : 1;
     p->bars = metric_has_graph(t->metric) ? BARS : 1;
-    float y, height, v[BARS];
-    row_of_bars(t, p->rows, 0, &y, &height);
-    height = floorf(height * scale);
-    series_t series[2];
-    if (p->bars > 1) metric_series(t->metric, series);
-    for (int row = 0; row < p->rows; row++) {
-        if (p->bars == 1) v[0] = metric_fraction(t->metric, s);
-        else highest(series[p->rows - 1 - row], now, v);  // up above down
-        for (int i = 0; i < p->bars; i++) p->level[row][i] = pixels(p->bars == 1 ? v[0] : metric_share(t->metric, v[i]), height);
+    float height = floorf((STRIP_HEIGHT - INSET - bars_top(t)) * scale), v[BARS];
+    if (p->bars == 1) {
+        p->level[0] = pixels(metric_fraction(t->metric, s), height);
+        return;
     }
+    series_t series[2];
+    for (int i = 0; i < BARS; i++) v[i] = NAN;
+    int count = metric_series(t->metric, series);
+    for (int i = 0; i < count; i++) highest(series[i], now, v);  // of both directions: the faster one
+    for (int i = 0; i < BARS; i++) p->level[i] = pixels(metric_share(t->metric, v[i]), height);
 }
 
 // With no tiles to show there is still something to click.

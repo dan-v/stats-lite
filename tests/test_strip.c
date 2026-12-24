@@ -140,6 +140,25 @@ static void bars_belong_to_fixed_times(void) {
     sheet_free(&s);
 }
 
+// One row of bars for both directions of the network: whichever was faster at the time.
+static void network_bars_show_the_faster_direction(void) {
+    sheet_t s = {0};
+    strip_layout_t l = layout("network:both");
+    color_t color = theme(1)->metric[M_NETWORK];
+    double now = 24 * 1000;
+    int rows[2];
+    for (int i = 0; i < 2; i++) {
+        history_open(NULL);
+        history_add(i ? H_NET_OUT : H_NET_IN, now, DEMO_UNIX, 24, 1e6f);
+        history_add(i ? H_NET_IN : H_NET_OUT, now, DEMO_UNIX, 24, 1e4f);
+        strip_reset(&s, &l, 2);
+        draw(&s, &l, now);
+        rows[i] = filled(&s, &l, 0, color);
+    }
+    CHECK(rows[0] == 16 && rows[1] == rows[0]);  // 1 MB/s is half way up
+    sheet_free(&s);
+}
+
 static void nothing_of_the_old_tiles_is_left(void) {
     sheet_t a = {0}, b = {0};
     strip_layout_t before = layout("cpu:both,network:both"), after = layout("network:both,cpu:both");
@@ -227,6 +246,7 @@ int main(void) {
     RUN(updates_add_up_to_the_whole_picture);
     RUN(what_nobody_can_see_is_not_drawn);
     RUN(bars_belong_to_fixed_times);
+    RUN(network_bars_show_the_faster_direction);
     RUN(full_is_shown_without_a_unit);
     RUN(an_icon_when_there_are_no_tiles);
     return report();

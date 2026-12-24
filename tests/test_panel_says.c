@@ -1006,7 +1006,7 @@ static void menu_bar(const char *tiles) {
 }
 
 static void the_menu_bar_says_the_same(void) {
-    static const char *const both[] = {"CPU 39%", "GPU 12%", "RAM 75%", CH_UP " 84K " CH_DOWN " 1.2M", "SSD 70%", "PWR 18W", ("TMP 62" CH_DEGREE), "BAT 83%"};
+    static const char *const both[] = {"CPU 39%", "GPU 12%", "RAM 75%", "NET " CH_DOWN " 1.2M", "SSD 70%", "PWR 18W", ("TMP 62" CH_DEGREE), "BAT 83%"};
     static const char *const graph[] = {"CPU", "GPU", "RAM", CH_DOWN "1.2M", "SSD", "PWR", "TMP", "BAT"};
     usual();
     past(RANGE_LIVE);
@@ -1018,6 +1018,12 @@ static void the_menu_bar_says_the_same(void) {
     CHECK_STR(tile(0), "BAT 83%");
     CHECK_STR(tile(1), CH_UP " 84K " CH_DOWN " 1.2M");
     CHECK_STR(tile(2), "CPU 39%");
+    g_state.snapshot.net_out = 88e6;  // now out is faster
+    menu_bar("network:both,cpu:both");
+    CHECK_STR(tile(0), "NET " CH_UP " 88M");
+    CHECK(fabsf(g_layout.tile[0].w - g_layout.tile[1].w) < 0.01f);  // no wider than the others
+    menu_bar("network:graph");
+    CHECK_STR(tile(0), CH_UP "88M");
 }
 
 static int capsules(int i) {  // boxes as large as the tile
@@ -1036,8 +1042,7 @@ static void the_menu_bar_draws_the_same(void) {
     for (int i = 0; i < 5; i++) CHECK(capsules(i) == 1);
     CHECK_NEAR(bar(0, 0, 22, 0, t->metric[M_CPU]), 0.6, 0.04);
     CHECK_NEAR(bar(0, 0, 22, 7, t->metric[M_CPU]), 0.2, 0.04);  // three minutes ago
-    CHECK_NEAR(bar(1, 0, 11, 0, t->metric[M_NETWORK]), log10(3e6 / 1e3) / 6, 0.07);  // out above in, like the numbers
-    CHECK_NEAR(bar(1, 11, 11, 0, t->metric[M_NETWORK]), log10(6e6 / 1e3) / 6, 0.07);
+    CHECK_NEAR(bar(1, 0, 22, 0, t->metric[M_NETWORK]), log10(6e6 / 1e3) / 6, 0.04);  // in was faster
     CHECK_NEAR(bar(2, 0, 22, 0, t->metric[M_DISK]), 0.7, 0.04);
     CHECK_NEAR(bar(3, 0, 22, 0, t->metric[M_BATTERY]), 0.83, 0.04);
     CHECK_NEAR(bar(4, 0, 22, 0, t->metric[M_TEMPERATURE]), (60 - 30) / 80.0, 0.06);
