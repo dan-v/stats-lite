@@ -1,6 +1,6 @@
 # Releasing
 
-1. Write what changed into [CHANGELOG.md](../CHANGELOG.md), under a heading with the version, such as `## 0.2.0`. It becomes the text of the release, and without it the run stops at once.
+1. Write what changed into [CHANGELOG.md](../CHANGELOG.md), under a heading with the version, such as `## 0.2.0`. It becomes the text of the release, below [how to open the app the first time](first-launch.md), and without it the run stops at once.
 2. Merge to `main`.
 3. On GitHub open [Actions → build](https://github.com/dan-v/stats-lite/actions/workflows/build.yml) and click **Run workflow**. Type the version and leave "Publish it" off: that is a practice run. It builds and tests everything as for a release and shows the release notes on its page, with the zip under Artifacts, but makes no tag and no release.
 4. Do the same with "Publish it" on. After the tests this makes the tag and the [release](https://github.com/dan-v/stats-lite/releases), with `StatsLite.zip` and its SHA-256 checksum attached.
