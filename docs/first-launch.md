@@ -6,4 +6,4 @@ Download `StatsLite.zip` from the [latest release](https://github.com/dan-v/stat
 2. Open **System Settings → Privacy & Security**, scroll down to Security and click **Open Anyway** next to Stats Lite.
 3. Confirm, with your password. From then on it opens like any other app, in the menu bar.
 
-If there is no Open Anyway button, open the app once more and look again: it is only there for about an hour after a try. The [README](https://github.com/dan-v/stats-lite#install) has more help.
+If there is no Open Anyway button, open the app once more and look again: it is only there for about an hour after a try. The [guide](https://github.com/dan-v/stats-lite/blob/main/docs/guide.md#if-you-dont-see-it) has more help.

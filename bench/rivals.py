@@ -287,8 +287,8 @@ def documents(data):
     build = f" Stats Lite was built from commit {data['commit']}." if data.get("commit") else ""
     on = {"battery": ", on battery", "adapter": ", plugged in"}.get(data.get("power"), "") + (", in Low Power Mode" if data.get("low_power_mode") else "")
     readme = "\n\n".join([
-        f"On an {data['machine'].removeprefix('Apple ')}, with CPU and memory as numbers, updated every 2 seconds, the app averages {millions(average(lite, 'mean'))} million instructions a second, "
-        f"{average(lite, 'milliwatts'):.2f} mW and {average(lite, 'megabytes'):.0f} MB.",
+        f"On an {data['machine'].removeprefix('Apple ')}, Stats Lite needs **{millions(average(lite, 'mean'))} million instructions a second** and **{average(lite, 'megabytes'):.0f} MB** of memory. "
+        f"{len(others)} other free monitors need {min(others):.0f} to {max(others):.0f} million.",
         picture(f"Bars: instructions per second and memory of {len(results)} menu bar monitors, CPU and memory as numbers, every 2 seconds. "
                 f"Stats Lite needs {millions(average(lite, 'mean'))} million instructions a second, the others {min(others):.0f} to {max(others):.0f} million.")])
     benchmarks = "\n\n".join([
